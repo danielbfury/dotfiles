@@ -65,6 +65,7 @@
       - tuicr
       - rclone
       - herdr
+      - agent-desktop # Desktop app automation CLI for AI agents (skill: configs/opencode)
 
     homebrew_cask_apps:
       - docker
