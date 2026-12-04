@@ -1,0 +1,124 @@
+{
+  "mcpServers": {
+    "purespectrum": {
+      "url": "https://purespectrum-mcp-prod.purespectrum.workers.dev/mcp",
+      "disabled": true
+    },
+    "fd-forge-local": {
+      "url": "http://localhost:8080/mcp",
+      "disabled": true
+    },
+    "fd-forge": {
+      "url": "https://forge.focaldata.com/mcp",
+      "disabled": true
+    },
+    "fd-forge-dev": {
+      "url": "https://forge.focaldata.dev/mcp",
+      "disabled": true
+    },
+    "kubefwd": {
+      "command": "kubefwd",
+      "args": ["mcp"],
+      "disabled": true
+    },
+    "notion": {
+      "url": "https://mcp.notion.com/mcp"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@latest", "--extension"],
+      "disabled": true
+    },
+    "zen": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@mozilla/firefox-devtools-mcp@latest",
+        "--firefox-path",
+        "/Applications/Zen.app/Contents/MacOS/zen",
+        "--profile-path",
+        "/Users/ice/.cache/zen-mcp-profile"
+      ],
+      "disabled": true
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/"
+    },
+    "datadog": {
+      "url": "https://mcp.datadoghq.eu/v1/mcp"
+    },
+    "mempalace": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-v",
+        "mempalace-data:/data",
+        "mempalace"
+      ],
+      "disabled": true
+    },
+    "takealot": {
+      "command": "/opt/homebrew/bin/npm",
+      "args": [
+        "--prefix",
+        "/Users/ice/projects/mcp-takealot",
+        "run",
+        "-s",
+        "stdio"
+      ],
+      "disabled": true
+    },
+    "float": {
+      "command": "/Users/ice/.local/bin/uv",
+      "args": [
+        "--directory",
+        "/Users/ice/projects/mcp-float",
+        "run",
+        "fastmcp",
+        "run",
+        "server.py:mcp"
+      ],
+      "disabled": true
+    },
+    "open": {
+      "url": "http://127.0.0.1:18081/mcp",
+      "disabled": true
+    },
+    "linear": {
+      "url": "https://mcp.linear.app/mcp"
+    },
+    "grep-app": {
+      "url": "https://mcp.grep.app"
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "cloudflare": {
+      "url": "https://mcp.cloudflare.com/mcp"
+    },
+    "xero": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/Users/ice/projects/mcp-xero",
+        "run",
+        "mcp-xero"
+      ],
+      "env": {
+        "MCP_XERO_DELIVERY": "chrome",
+        "MCP_XERO_BRIDGE_PORT": "8765"
+      },
+      "disabled": true
+    },
+    "composio": {
+      "url": "https://connect.composio.dev/mcp",
+      "disabled": true
+    },
+    "browse": {
+      "command": "npx",
+      "args": ["-y", "@opencode/browse@latest", "mcp"]
+    }
+  }
+}

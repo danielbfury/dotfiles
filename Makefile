@@ -77,6 +77,7 @@ rclone:
 
 # Run stow manually
 stow:
+	mkdir -p "$$HOME/.gemini/config" "$$HOME/.gemini/antigravity-cli"
 	cd configs && stow -t "$$HOME" */
 
 # Unstow all configs

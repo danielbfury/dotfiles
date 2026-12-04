@@ -38,6 +38,19 @@
         - install
         - dotfiles
 
+    - name: Ensure Antigravity config directories exist (prevent stow tree folding)
+      file:
+        path: "{{ lookup('env', 'HOME') }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - .gemini/config
+        - .gemini/antigravity-cli
+      tags:
+        - install
+        - dotfiles
+        - stow
+
     - name: Stow all config files
       shell: |
         cd ../configs/
