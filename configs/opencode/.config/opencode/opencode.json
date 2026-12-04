@@ -7,6 +7,9 @@
   "experimental": {
     "subagent_depth": 3
   },
+  "watcher": {
+    "ignore": [".swarm/**"]
+  },
   "lsp": {},
   "agents": {},
   "mcp": {
