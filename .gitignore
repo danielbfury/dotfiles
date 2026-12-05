@@ -43,4 +43,5 @@ configs/herdr/.config/herdr/plugins.json
 
 # omniwm: write-once recovery/migration backups (settings.toml.corrupt*, settings.toml.pre-v*)
 configs/omniwm/.config/omniwm/settings.toml.*
+configs/omniwm/.config/omniwm/shell/
 configs/opencode/.config/opencode/plugins/herdr-agent-state.js
