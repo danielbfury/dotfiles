@@ -14,7 +14,8 @@ configs/scripts/.local/state/
 configs/opencode/.config/opencode/plugins/*/node_modules/
 configs/opencode/.config/opencode/plugins/*/bun.lock
 .flow-plans/
-configs/lazygit/.config/lazygit/state.yml
+configs/lazygit/.config/lazygit/state.yml*
+configs/lazygit/.config/lazygit/github_pull_requests.json
 
 # pi: never track secrets / runtime state
 configs/pi/.pi/agent/auth.json
