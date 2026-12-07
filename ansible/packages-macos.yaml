@@ -21,29 +21,20 @@
       - pyenv
       - stern
       - tlrc
-      - gnu-sed
-      - bat
       - rustup
-      - duti
       - bash
-      - kustomize
       - lazygit
       - k9s
-      - btop
-      - ata
-      - httpie
-      - jira-cli
       - stow
       - git-delta
       - ruff
       - go
-      - delve
       - parallel
       - bottom
-      - goose
-      - sst/tap/opencode
+      - anomalyco/tap/opencode-v2
       - txn2/tap/kubefwd # port forword to kubernetes
       - gh # Github CLI
+      - git
       - bun
       - uv
       - gogcli # Google Suite CLI (Gmail, Calendar, Drive, etc.)
@@ -71,8 +62,6 @@
       - docker
       - firefox
       - google-chrome
-      - chromedriver
-      - mpv
       - slack
       - obs
       - zotero
@@ -94,14 +83,12 @@
       - rex-app # Rex terminal and multiplexer by Superlogical (links the rex CLI)
 
     homebrew_taps:
-      - ankitpokhrel/jira-cli
+      - anomalyco/tap
       - oven-sh/bun
-      - sst/tap
   tags:
     - install
     - packages
     - homebrew
 
-- import_tasks: tasks/mpv.yaml
 - import_tasks: tasks/notunes.yaml
 - import_tasks: tasks/vorssaint.yaml

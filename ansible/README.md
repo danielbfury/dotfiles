@@ -55,7 +55,7 @@ This runs the main Ansible playbook with `--ask-become-pass` (sudo) and `--ask-v
 
 **System packages (apt):** wl-clipboard, zsh, ffmpeg, unzip, zip, stow, mpv, make, parallel, tmux
 
-**Homebrew packages:** bat, fzf, git-delta, lazygit, neovim, opencode, ripgrep, tlrc, yazi
+**Homebrew packages:** fzf, git-delta, lazygit, neovim, opencode-v2, ripgrep, tlrc, yazi
 
 **Other:** VS Code, Ghostty (clayrisser OBS apt repo), Rust
 
@@ -74,7 +74,7 @@ registered as the default `x-scheme-handler/terminal` handler via `xdg-mime`.
 
 All packages are installed via Homebrew, including:
 
-**Formulae:** neovim, bat, fzf, git-delta, lazygit, tmux, ripgrep, tlrc, yazi, opencode, k9s, btop, go, gh, and more
+**Formulae:** neovim, fzf, git-delta, lazygit, tmux, ripgrep, tlrc, yazi, opencode-v2, k9s, go, gh, and more
 
 **Cask apps:** Docker, Firefox, Ghostty, Zen, Raycast, OmniWM, and more
 

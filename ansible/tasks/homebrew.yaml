@@ -54,32 +54,19 @@
     - install
     - homebrew
 
-- name: Tap sst/tap for opencode
-  become: false
-  community.general.homebrew_tap:
-    name: sst/tap
-    state: present
-    path: /home/linuxbrew/.linuxbrew/bin
-  tags:
-    - install
-    - homebrew
-    - packages
-
 - name: Install Homebrew packages
   become: false
   community.general.homebrew:
     name:
-      - bat
       - ffmpeg
       - fzf
       - git-delta
       - gogcli # Google Suite CLI (Gmail, Calendar, Drive, etc.)
       - herdr
       - lazygit
-      - mpv
       - neovim
       - parallel
-      - sst/tap/opencode
+      - anomalyco/tap/opencode-v2
       - rclone
       - ripgrep
       - stow
