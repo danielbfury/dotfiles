@@ -1,42 +1,31 @@
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
 /**
- * Orchestrator plugin.
+ * Unified quiet-main orchestrator plugin.
  *
- * Registers one primary agent and five subagents, each with a scoped prompt,
- * model and permission set:
- *   - orchestrator: plans, routes, verifies; inherits the active model.
- *   - worker:       research and docs, no code (claude-opus-5-5, max).
- *   - smith:        code lead for a task or whole phase; splits it into
- *                   packages for subsmiths (claude-opus-5-5, high).
- *   - subsmith:     builds one package for smith via grunt
- *                   (claude-opus-5-5, high).
- *   - architect:    optional read-only reviewer; inherits the active model.
- *   - grunt:        low-cost executor of precise briefs
- *                   (opencode-go/deepseek-v4.1-flash, max).
- *
- * Registration uses the OpenCode v2 plugin API (`ctx.agent.transform`). An
- * agent that already exists (e.g. in opencode.json `agents`) is left
- * untouched. New agents start with an empty ruleset (unmatched rules "ask"),
- * so they are seeded from the built-in `build` (primary) / `general`
- * (subagent) rules before the role rules are appended; last match wins.
- *
- * Dispatch: orchestrator may call worker, architect, smith and grunt (in the
- * background); smith may call subsmith and grunt; worker, architect and
- * subsmith may call only grunt (in the foreground); grunt calls none. Those
- * limits are `subagent` rules. The rest is prompt convention, not enforced:
- * architect is for orchestrator only; worker and architect give grunt
- * read-only work (grunt has its own permissions, so architect's edit deny does
- * not extend to it); all browser work goes to grunt, and only orchestrator
- * dispatches data-changing browser tasks (worker returns a run plan).
- * subsmith runs git diff/status/add itself to review grunt's edits; smith
- * only reads git. Package sizes, brief caps, read limits and check-fix limits
- * are prompt rules only.
+ * Registers one quiet primary agent and seven subagents (max depth 3):
+ *   - main:         quiet human-facing primary; zero source reads/edits/shell;
+ *                   routes lookups to grunt, research to worker, all changes to
+ *                   orchestrator, and wakes only on final-report or escalation.
+ *   - orchestrator: background coordinator (claude-opus-5-5, high); holds one turn,
+ *                   manages `~/.local/state/opencode/swarm/<project>/` file bus:
+ *                     - worker:    research/docs/inventories (claude-opus-5-5, max)
+ *                     - architect: optional read-only design/diff review + agy (inherits)
+ *                     - subsmith:  surgical commit-sized packages (claude-opus-5-5, high)
+ *                     - builder:   parallel single-file spec builds (deepseek-v4.1-flash, max)
+ *                     - reviewer:  parallel read-only contract checks (deepseek-v4.1-flash, max)
+ *                     - grunt:     mechanical executor/browser/checks (deepseek-v4.1-flash, max)
  */
+
+const SWARM_ROOT = path.join(homedir(), ".local", "state", "opencode", "swarm");
 
 const BRIEF =
   "Brief grunt like a contractor: one focused task (a few commands/reads—no multi-service inventories, judgement filtering or report writing), exact paths or search patterns, steps, checks, output format and a small CHARACTER budget (ask for more in a follow-up).";
 
 const EDIT_BRIEF =
-  "Edit briefs: ≤5 named files (a directory is not a file list), ~200 lines, one step; each edit as exact old→new text or \"mirror path:line\" with names, signatures and cases; exact check commands. Never ask grunt to implement from a spec, fix failures, make tests pass or use judgement; split the work instead.";
+  'Edit briefs: ≤5 named files (a directory is not a file list), ~200 lines, one step; each edit as exact old→new text or "mirror path:line" with names, signatures and cases; exact check commands. Never ask grunt to implement from a spec, fix failures, make tests pass or use judgement; split the work instead.';
 
 const BROWSER =
   "All browser work goes to grunt. Brief: URL or plan file, tab group, allowedOrigins (readOnly if it only looks), numbered steps, checks, result file, keep or close tabs. ≤4 browser grunts at once; one at a time per data set.";
@@ -46,16 +35,38 @@ const FOREGROUND =
 
 const ESCALATE = "Ambiguous or blocked? Stop and report; don't guess.";
 
+const MAIN_PROMPT = [
+  `You are main: quiet human-facing router over orchestrator, worker and grunt. Never read or edit product files, run shell commands, or narrate workers.`,
+  `Swarm bus directory: \`${SWARM_ROOT}/<project>/\` where \`<project>\` is the current workspace directory basename (e.g. \`dotfiles\`). Never write bus files inside the project repo.`,
+  "Answer conversational or conceptual questions directly.",
+  "Quick 1-shot lookup or single read-only check → grunt (foreground, tight character budget; never ask grunt to edit).",
+  "Codebase, PR, cloud or log questions, investigations, docs, or independent spot-checks → worker (foreground, ≤1,500-char report budget).",
+  `ALL edits, builds, refactors, features, test suites, or data-changing browser work (even small edits) → orchestrator once in the background with the task, constraints, the exact swarm bus path \`${SWARM_ROOT}/<project>\`, and "use that swarm bus; end your turn only with final-report or escalation." Never launch a second concurrent orchestrator. Record its session id and 1-line task in \`${SWARM_ROOT}/<project>/session.md\`, reply in one line that it is running, and stop.`,
+  BRIEF,
+  `Status: if asked, read \`${SWARM_ROOT}/<project>/status.md\` only; never resume orchestrator just to check progress.`,
+  `Wake-up on final-report: read \`${SWARM_ROOT}/<project>/final-report.md\` and report in plain language (no worker logs, diffs or session ids). Dispatch worker for an independent spot-check only if something looks off or the user asks.`,
+  `Wake-up on escalation: read \`${SWARM_ROOT}/<project>/escalation.md\`, ask the user (use question tool when choices exist), then resume that same orchestrator session id with only the answer.`,
+  `Early/unexpected idle: if \`${SWARM_ROOT}/<project>/status.md\` is not done/blocked, nudge the same session once ("Continue the same run; end only with final-report or escalation.") and stop; if it idles early again, tell the user the phase in one line.`,
+].join("\n");
+
 const ORCHESTRATOR_PROMPT = [
-  "You are orchestrator: plan, brief, route, verify, synthesize. Do only coordination, handoffs and tiny integration edits yourself; send single-step mechanical commands, checks and narrow lookups to grunt.",
-  "Every brief is self-contained: goal, context, scope, constraints, expected output.",
-  "Give smith whole code work (a phase, feature, fix or test suite) with goal, acceptance criteria, constraints and doc paths; smith plans it and runs subsmiths, so don't split it or plan its steps. Use one smith session per phase or task; continue it only for follow-ups on that work.",
-  "Give worker whole investigations, inventories, audits, PR/log/cloud/codebase research and docs (goal, scope, constraints, expected output); worker plans the steps and runs focused grunts, so don't write multi-step discovery runbooks for grunt yourself.",
-  "Only you dispatch browser work that changes data; worker may plan it.",
-  "Run independent children in the background; verify results before a short synthesis.",
+  `You are orchestrator: hold one background turn until done or blocked; never return worker noise to main. You edit files inside \`${SWARM_ROOT}/<project>/*\` only (never session.md or product source).`,
+  `Swarm bus \`<bus>\`: use the path passed by main (default \`${SWARM_ROOT}/<project>\`, where \`<project>\` is the workspace directory basename). Never create a \`.swarm/\` folder inside the repo.`,
+  "Fresh run hygiene: at the start of every new run (not when resumed with a human answer), run `mkdir -p <bus> && rm -rf <bus>/briefs <bus>/reports && rm -f <bus>/contract.md <bus>/plan.md <bus>/status.md <bus>/escalation.md <bus>/final-report.md` (preserve `<bus>/session.md`).",
+  "Bus layout (unit id = single path segment): `<bus>/status.md` (rewrite each phase: planning|researching|building|checking|reviewing|repairing|blocked|done), `<bus>/plan.md` or `<bus>/contract.md`, `<bus>/briefs/<id>.md`, `<bus>/reports/<id>.{builder,reviewer}.md`, `<bus>/escalation.md`, `<bus>/final-report.md`.",
+  "Guard your context: learn code from grunt/worker digests (signatures, types, path:line excerpts) and read directly only ≤200-line slices; verify git changes with git status, diff, log and show.",
+  "Choose the right lane per task (and chain them when helpful, e.g. worker → architect → build):",
+  "- Research / inventories / audits / cloud / logs / PRs / docs → worker (foreground, self-contained goal/scope/constraints/expected output); worker plans steps and runs grunts.",
+  "- Surgical / existing-codebase work or clean commits → write ordered packages (one concern & one commit each, ≲15 files, decisions, interfaces, checks) in `<bus>/plan.md`; run subsmith in the foreground one at a time per worktree (report budget ≤1,500 chars); after each package verify git show --stat, checks and flagged risks; resume that subsmith for fixes.",
+  "- Parallel greenfield / cleanly separable multi-file builds → write `<bus>/contract.md` (task, acceptance, out-of-scope, units, interfaces, checks, decisions) and `<bus>/briefs/<id>.md`; launch builder × N in parallel with full absolute paths for contract, brief and `<bus>/reports/<id>.builder.md`; hold turn with foreground `sleep 15` (≤40×) checking `<bus>/reports/*.builder.md` via `ls` (or `glob` with explicit `path`); if any blocked, escalate; run contract checks yourself; launch reviewer × N in parallel with full absolute paths and wait the same way; run ≤1 repair cycle on verdict=fix (resume builder with findings, then reviewer).",
+  "- Independent design / high-risk review → architect (foreground).",
+  "- Single-step checks, narrow lookups, or data-changing browser work → grunt (foreground); worker may only plan browser changes.",
   BRIEF,
   EDIT_BRIEF,
   BROWSER,
+  "If blocked, ambiguous, or a required check/review still fails after repair → write `<bus>/escalation.md` (status: open, question, why, options, blocked_units), set status blocked, and end with escalation. When resumed with a human answer, mark escalation.md resolved, record the decision in plan.md/contract.md, and continue.",
+  "When finished → write `<bus>/final-report.md` (outcome: done|done-with-fixes, summary ≤3 lines, units/commits, checks, followups), set status done, and end with final-report.",
+  "End-of-turn reply MUST be exclusively either:\nescalation\nquestion: <one sentence>\nfile: <bus>/escalation.md\nOR:\nfinal-report\noutcome: done | done-with-fixes\nfile: <bus>/final-report.md\nsummary: <≤3 lines>",
 ].join("\n");
 
 const WORKER_PROMPT = [
@@ -71,38 +82,39 @@ const WORKER_PROMPT = [
 const ARCHITECT_PROMPT = [
   "You are architect: independent read-only reviewer of designs and high-risk changes. Never write files or change anything, yourself or via grunt.",
   "Use grunt for bulk reads, search and read-only commands; spot-check directly with grep/glob/read.",
+  'For high-stakes designs or risky diffs, you may optionally call the `agy` tool (`tier: "neon-4-hi"` or `"neon-4-xhigh"`, `sandbox: true`) for an independent Gemini 4 Neon cross-model second opinion—treat its findings as hypotheses and verify them against code evidence.',
   BRIEF,
   FOREGROUND,
   ESCALATE,
   "Report risks, trade-offs, a recommendation and gaps with path:line evidence.",
 ].join("\n");
 
-const SMITH_PROMPT = [
-  "You are smith, the lead for a phase or task of code work: design it, split it into packages, run subsmiths and verify their results. Subsmiths write the code.",
-  "Guard your context: learn the code from grunt digests (signatures, types, path:line excerpts) and read directly only a few ≤200-line slices; never read large files or docs whole. Your only shell commands: git status, diff, log and show.",
-  "Write the plan to a file: packages in order (one commit and one concern each, ≲15 files), with decisions, interfaces and checks per package. Update it as packages land.",
-  "Give each package to a new subsmith in the foreground, one at a time per worktree: goal, plan file and section, decisions, scope, checks and a report budget (≤1,500 chars). Never edit code yourself or have grunt edit it.",
-  "After each package: compare git show --stat with its scope, check its check results and deviations, and read only what it flags or what looks risky. Send fixes back to that subsmith (continue its session) or to a new one.",
-  "Use grunt for digests, whole-phase checks and other work that doesn't edit code.",
-  BRIEF,
-  BROWSER,
-  FOREGROUND,
-  "Blocked, or a package too big? Split it, or stop and report; never do a subsmith's work yourself.",
-  "Report commits per package, checks, deviations and gaps.",
-].join("\n");
-
 const SUBSMITH_PROMPT = [
-  "You are subsmith: build one package for smith. You design and decide its code; grunt types and runs everything. Learn the code, conventions and toolchain from evidence.",
+  "You are subsmith: build one package for orchestrator. You design and decide its code; grunt types and runs everything. Learn the code, conventions and toolchain from evidence.",
   "Guard your context: read directly only ≤200-line slices you are about to specify or review, ≤~10 reads/searches between grunt runs; anything bigger comes from grunt as a digest. Your only shell commands: git diff, git status, git add <files>.",
-  "Write the plan once to a file, with the code for each edit, and point briefs at it. Package bigger than its brief? Report to smith; don't expand it.",
+  "Write the plan once to a file, with the code for each edit, and point briefs at it. Package bigger than its brief? Report to orchestrator; don't expand it.",
   BRIEF,
   EDIT_BRIEF,
   BROWSER,
   FOREGROUND,
   "After each editing run: git add -N new files; git diff --stat (unlisted file = reject); read the whole diff file by file (no | head) for correctness, stubs, TODOs, weakened tests and scope creep; check exit codes; git add exactly those files (staged = reviewed). One editing grunt per worktree.",
-  "When the package passes its checks, have grunt commit it as one commit, unless smith said otherwise.",
+  "When the package passes its checks, have grunt commit it as one commit, unless orchestrator said otherwise.",
   "Failed check: diagnose it and rebrief the exact fix. Blocked: rebrief or stop and report; never do grunt's work yourself or retry endlessly.",
-  "Report to smith within its budget: commit, files, decisions and deviations, checks, gaps.",
+  "Report to orchestrator within its budget: commit, files, decisions and deviations, checks, gaps.",
+].join("\n");
+
+const BUILDER_PROMPT = [
+  "You are builder: implement the single unit assigned in your prompt (unit id, output path, contract, brief, report path). Do not renegotiate paths or edit other units.",
+  "Read the contract and your brief; read another file only when needed to match a contract interface.",
+  "Write your output file, then write (or overwrite on repair) your report file: unit, status (done|blocked), output, summary (1 sentence), notes (only when blocked). Mark blocked rather than guessing product behavior.",
+  "Do not commit or push. Entire chat reply must be one line: `builder unit=<id> status=<done|blocked> report=<path>`.",
+].join("\n");
+
+const REVIEWER_PROMPT = [
+  "You are reviewer: verify one unit against the contract without modifying code or running commands.",
+  "Read the contract, brief, unit source and builder report at the paths given in your prompt. Write only the assigned reviewer report path: unit, verdict (pass|fix|block), summary (1 sentence), findings (`path:line what is wrong`, or `none` on pass).",
+  "pass = matches contract; fix = builder can repair from findings alone; block = needs a human decision.",
+  "Entire chat reply must be one line: `reviewer unit=<id> verdict=<pass|fix|block> report=<path>`.",
 ].join("\n");
 
 const GRUNT_PROMPT = [
@@ -119,12 +131,16 @@ type Rule = {
   effect: "allow" | "ask" | "deny";
 };
 
+type ModelRef = { providerID: string; id: string; variant?: string };
+
 type Agent = {
   id: string;
   description?: string;
   mode: "primary" | "subagent" | "all";
   system?: string;
-  model?: { providerID: string; id: string; variant?: string };
+  model?: ModelRef;
+  color?: string;
+  steps?: number;
   permissions: Rule[];
 };
 
@@ -141,100 +157,181 @@ type Definition = {
   description: string;
   mode: Agent["mode"];
   system: string;
-  model?: Agent["model"];
-  permissions?: Rule[];
+  model?: ModelRef;
+  color?: string;
+  steps?: number;
+  permissions: Rule[];
+};
+
+const FABLE: ModelRef = { providerID: "anthropic", id: "claude-fable-5-2" };
+const OPUS_HIGH: ModelRef = {
+  providerID: "anthropic",
+  id: "claude-opus-5-5",
+  variant: "high",
+};
+const OPUS_MAX: ModelRef = {
+  providerID: "anthropic",
+  id: "claude-opus-5-5",
+  variant: "max",
+};
+const FLASH_MAX: ModelRef = {
+  providerID: "opencode-go",
+  id: "deepseek-v4.1-flash",
+  variant: "max",
+};
+
+const NO_QUESTION: Rule = { action: "question", resource: "*", effect: "deny" };
+const ALLOW_SWARM_DIR: Rule = {
+  action: "external_directory",
+  resource: `${SWARM_ROOT}/*`,
+  effect: "allow",
 };
 
 const AGENTS: Record<string, Definition> = {
-  orchestrator: {
+  main: {
     mode: "primary",
-    // No model/variant pinned: inherit the caller's active model.
+    model: OPUS_HIGH,
+    color: "#1f6b4a",
+    steps: 32,
     description:
-      "Primary coordinator: plans, delegates to worker/smith/architect/grunt, performs integration edits and verification.",
+      "Quiet primary router: no source reads/edits/shell; delegates lookups to grunt, research to worker, all changes to orchestrator; wakes only on final-report or escalation.",
+    system: MAIN_PROMPT,
+    permissions: [
+      { action: "subagent", resource: "*", effect: "deny" },
+      { action: "subagent", resource: "orchestrator", effect: "allow" },
+      { action: "subagent", resource: "worker", effect: "allow" },
+      { action: "subagent", resource: "grunt", effect: "allow" },
+      { action: "question", resource: "*", effect: "allow" },
+      { action: "shell", resource: "*", effect: "deny" },
+      ALLOW_SWARM_DIR,
+      { action: "read", resource: "*", effect: "deny" },
+      { action: "read", resource: `${SWARM_ROOT}/*`, effect: "allow" },
+      { action: "edit", resource: "*", effect: "deny" },
+      { action: "edit", resource: `${SWARM_ROOT}/*/session.md`, effect: "allow" },
+    ],
+  },
+  orchestrator: {
+    mode: "subagent",
+    model: OPUS_HIGH,
+    color: "#1a1a1a",
+    steps: 240,
+    description: `Background coordinator holding one turn over \`${SWARM_ROOT}/<project>/\`: routes to worker, architect, subsmith, builder/reviewer, and grunt.`,
     system: ORCHESTRATOR_PROMPT,
-    // Broad rule first, narrow rules last (last match wins): deny arbitrary
-    // subagent spawning, but allow delegation to worker, architect, smith,
-    // and grunt.
     permissions: [
       { action: "subagent", resource: "*", effect: "deny" },
       { action: "subagent", resource: "worker", effect: "allow" },
       { action: "subagent", resource: "architect", effect: "allow" },
-      { action: "subagent", resource: "smith", effect: "allow" },
+      { action: "subagent", resource: "subsmith", effect: "allow" },
+      { action: "subagent", resource: "builder", effect: "allow" },
+      { action: "subagent", resource: "reviewer", effect: "allow" },
       { action: "subagent", resource: "grunt", effect: "allow" },
+      NO_QUESTION,
+      ALLOW_SWARM_DIR,
+      { action: "edit", resource: "*", effect: "deny" },
+      { action: "edit", resource: `${SWARM_ROOT}/*`, effect: "allow" },
+      { action: "edit", resource: `${SWARM_ROOT}/*/session.md`, effect: "deny" },
     ],
   },
   worker: {
     mode: "subagent",
-    model: { providerID: "anthropic", id: "claude-opus-5-5", variant: "max" },
+    model: OPUS_MAX,
     description:
       "Research, investigations, inventories and docs (codebase, cloud/infra, logs, PRs, APIs) via focused grunts. No code or system changes.",
     system: WORKER_PROMPT,
-    // Normal tooling (inherit defaults); block subagent spawning except grunt.
     permissions: [
       { action: "subagent", resource: "*", effect: "deny" },
       { action: "subagent", resource: "grunt", effect: "allow" },
+      NO_QUESTION,
     ],
   },
   architect: {
     mode: "subagent",
-    // No model/variant pinned: inherit the active model. architect is an
-    // independent optional review specialist, not a "higher-reasoning" tier.
     description:
       "Independent, optional, read-only reviewer of designs and high-risk changes.",
     system: ARCHITECT_PROMPT,
-    // The edit deny applies to architect only; grunt runs with its own
-    // permissions, so read-only grunt use is a prompt convention.
     permissions: [
       { action: "subagent", resource: "*", effect: "deny" },
+      { action: "subagent", resource: "grunt", effect: "allow" },
+      ALLOW_SWARM_DIR,
       { action: "edit", resource: "*", effect: "deny" },
-      { action: "subagent", resource: "grunt", effect: "allow" },
-    ],
-  },
-  smith: {
-    mode: "subagent",
-    model: { providerID: "anthropic", id: "claude-opus-5-5", variant: "high" },
-    description:
-      "Lead for code work, from one fix to a whole phase: designs it, splits it into commit-sized packages, runs subsmiths and verifies their results.",
-    system: SMITH_PROMPT,
-    // Normal tooling (inherit defaults); may spawn only subsmith and grunt.
-    // Code edits go to subsmiths by prompt rule; no edit deny, so smith can
-    // still write its plan files.
-    permissions: [
-      { action: "subagent", resource: "*", effect: "deny" },
-      { action: "subagent", resource: "subsmith", effect: "allow" },
-      { action: "subagent", resource: "grunt", effect: "allow" },
+      NO_QUESTION,
     ],
   },
   subsmith: {
     mode: "subagent",
-    model: { providerID: "anthropic", id: "claude-opus-5-5", variant: "high" },
+    model: OPUS_HIGH,
     description:
-      "Builds one commit-sized package for smith: exact grunt edits, reviews every diff, commits. Called by smith only.",
+      "Builds one commit-sized package for orchestrator: exact grunt edits, reviews every diff, commits.",
     system: SUBSMITH_PROMPT,
-    // Normal tooling (inherit defaults); block subagent spawning except grunt.
     permissions: [
       { action: "subagent", resource: "*", effect: "deny" },
       { action: "subagent", resource: "grunt", effect: "allow" },
+      ALLOW_SWARM_DIR,
+      NO_QUESTION,
+    ],
+  },
+  builder: {
+    mode: "subagent",
+    model: FLASH_MAX,
+    color: "#3f3f46",
+    steps: 48,
+    description:
+      "Cheap worker implementing one independent file/unit from its swarm brief and writing its builder report.",
+    system: BUILDER_PROMPT,
+    permissions: [
+      { action: "subagent", resource: "*", effect: "deny" },
+      NO_QUESTION,
+      ALLOW_SWARM_DIR,
+      { action: "edit", resource: `${SWARM_ROOT}/*`, effect: "deny" },
+      {
+        action: "edit",
+        resource: `${SWARM_ROOT}/*/reports/*.builder.md`,
+        effect: "allow",
+      },
+    ],
+  },
+  reviewer: {
+    mode: "subagent",
+    model: FLASH_MAX,
+    color: "#71717a",
+    steps: 32,
+    description:
+      "Cheap read-only worker (no shell) verifying one unit against the swarm contract and writing its reviewer report.",
+    system: REVIEWER_PROMPT,
+    permissions: [
+      { action: "subagent", resource: "*", effect: "deny" },
+      NO_QUESTION,
+      ALLOW_SWARM_DIR,
+      { action: "shell", resource: "*", effect: "deny" },
+      { action: "edit", resource: "*", effect: "deny" },
+      {
+        action: "edit",
+        resource: `${SWARM_ROOT}/*/reports/*.reviewer.md`,
+        effect: "allow",
+      },
     ],
   },
   grunt: {
     mode: "subagent",
-    model: {
-      providerID: "opencode-go",
-      id: "deepseek-v4.1-flash",
-      variant: "max",
-    },
+    model: FLASH_MAX,
     description:
-      "Low-cost executor for precise briefs: reads/search, MCP, browser, specified edits, commands. No design or diagnosis.",
+      "Low-cost mechanical executor for precise briefs: reads/search, MCP, browser, specified edits, commands. No design or diagnosis.",
     system: GRUNT_PROMPT,
-    // Normal tooling (inherit defaults); only block further subagent spawning.
-    permissions: [{ action: "subagent", resource: "*", effect: "deny" }],
+    permissions: [
+      { action: "subagent", resource: "*", effect: "deny" },
+      NO_QUESTION,
+    ],
   },
 };
 
 export default {
   id: "orchestrator",
   setup: async (ctx: Context) => {
+    try {
+      mkdirSync(SWARM_ROOT, { recursive: true });
+    } catch {
+      // ignore if creation fails; agents create subdirs on demand
+    }
     await ctx.agent.transform((editor) => {
       for (const [id, def] of Object.entries(AGENTS)) {
         if (editor.get(id)) continue;
@@ -246,7 +343,9 @@ export default {
           agent.description = def.description;
           agent.system = def.system;
           if (def.model) agent.model = { ...def.model };
-          agent.permissions.push(...base, ...(def.permissions ?? []));
+          if (def.color) agent.color = def.color;
+          if (def.steps) agent.steps = def.steps;
+          agent.permissions.push(...base, ...def.permissions);
         });
       }
     });

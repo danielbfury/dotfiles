@@ -15,9 +15,10 @@ return {
     },
   },
   -- AstroNvim core owns mrjones2014/smart-splits.nvim and binds <C-h/j/k/l>.
-  -- Disable it inside herdr so the two navigators don't fight.
+  -- Disable it inside herdr so the two navigators don't fight, and inside Rex,
+  -- where smart-splits v3 + the Rex backend take over (see rex-splits.lua).
   {
     "mrjones2014/smart-splits.nvim",
-    cond = vim.env.HERDR_ENV ~= "1",
+    cond = vim.env.HERDR_ENV ~= "1" and vim.env.REX_BLOCK == nil and vim.env.REX_SESSION == nil,
   },
 }

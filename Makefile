@@ -1,4 +1,4 @@
-.PHONY: help install dotfiles packages env ssh git ghostty homebrew herdr tmux himalaya rclone stow unstow check install_ansible
+.PHONY: help install dotfiles packages env ssh git ghostty homebrew herdr rex tmux himalaya rclone stow unstow check install_ansible
 
 # Default target
 help:
@@ -19,6 +19,7 @@ help:
 	@echo "  ghostty    - Install Ghostty terminal"
 	@echo "  homebrew   - Install Homebrew and packages"
 	@echo "  herdr      - Install pinned Herdr plugins"
+	@echo "  rex        - Install pinned Rex plugins"
 	@echo "  himalaya   - Install Himalaya and copy vaulted email config"
 	@echo "  rclone     - Install rclone and copy vaulted rclone config"
 	@echo "  tmux       - Install tmux plugins"
@@ -66,6 +67,9 @@ homebrew:
 herdr:
 	cd ansible && ansible-playbook main.yaml --tags herdr
 
+rex:
+	cd ansible && ansible-playbook main.yaml --tags rex
+
 tmux:
 	cd ansible && ansible-playbook main.yaml --tags tmux
 
@@ -77,7 +81,7 @@ rclone:
 
 # Run stow manually
 stow:
-	mkdir -p "$$HOME/.gemini/config" "$$HOME/.gemini/antigravity-cli"
+	mkdir -p "$$HOME/.gemini/config" "$$HOME/.gemini/antigravity-cli" "$$HOME/.config/rex"
 	cd configs && stow -t "$$HOME" */
 
 # Unstow all configs

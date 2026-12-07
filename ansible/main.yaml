@@ -38,7 +38,7 @@
         - install
         - dotfiles
 
-    - name: Ensure Antigravity config directories exist (prevent stow tree folding)
+    - name: Ensure config directories with runtime files exist (prevent stow tree folding)
       file:
         path: "{{ lookup('env', 'HOME') }}/{{ item }}"
         state: directory
@@ -46,10 +46,12 @@
       loop:
         - .gemini/config
         - .gemini/antigravity-cli
+        - .config/rex
       tags:
         - install
         - dotfiles
         - stow
+        - rex
 
     - name: Stow all config files
       shell: |
@@ -64,10 +66,17 @@
         - dotfiles
         - stow
         - herdr
+        - rex
 
     - include_tasks: tasks/herdr.yaml
       tags:
         - herdr
+        - install
+        - dotfiles
+
+    - include_tasks: tasks/rex.yaml
+      tags:
+        - rex
         - install
         - dotfiles
 

@@ -74,11 +74,7 @@
       - chromedriver
       - mpv
       - slack
-      - zoom
       - obs
-      - postman
-      - transmission
-      - onlyoffice
       - zotero
       - whatsapp
       - font-meslo-lg-nerd-font
@@ -95,6 +91,7 @@
 
       - anomalyco/tap/hex
       - antigravity-cli
+      - rex-app # Rex terminal and multiplexer by Superlogical (links the rex CLI)
 
     homebrew_taps:
       - ankitpokhrel/jira-cli

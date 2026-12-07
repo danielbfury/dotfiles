@@ -1,0 +1,28 @@
+---
+- name: Check if Rex is installed
+  become: false
+  ansible.builtin.command: which rex
+  environment:
+    PATH: "/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+  register: rex_binary
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - dotfiles
+    - rex
+
+- name: Install Rex Agents plugin
+  become: false
+  ansible.builtin.git:
+    repo: https://github.com/irfn/rex-agents
+    dest: "{{ lookup('env', 'HOME') }}/.local/share/rex/plugins/irfn/rex-agents"
+    version: 8a1c8889b1fd644e1c091c4438ca30c61fe68592
+  environment:
+    PATH: "/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: rex_binary.rc == 0
+  tags:
+    - install
+    - dotfiles
+    - rex
