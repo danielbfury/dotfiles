@@ -57,6 +57,7 @@
       - rclone
       - herdr
       - agent-desktop # Desktop app automation CLI for AI agents (skill: configs/opencode)
+      - utiluti # Sets default apps per file type (used by tasks/mpv.yaml)
 
     homebrew_cask_apps:
       - docker
@@ -81,6 +82,7 @@
       - anomalyco/tap/hex
       - antigravity-cli
       - rex-app # Rex terminal and multiplexer by Superlogical (links the rex CLI)
+      - terminal-browser # Chromium inside the terminal via kitty graphics (works in Rex/Ghostty)
 
     homebrew_taps:
       - anomalyco/tap
@@ -92,3 +94,4 @@
 
 - import_tasks: tasks/notunes.yaml
 - import_tasks: tasks/vorssaint.yaml
+- import_tasks: tasks/mpv.yaml

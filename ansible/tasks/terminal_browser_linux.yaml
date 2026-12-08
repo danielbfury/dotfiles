@@ -1,0 +1,45 @@
+---
+# terminal-browser on Linux (macOS uses the Homebrew cask in packages-macos.yaml).
+# The installer puts the app in ~/.local/share/terminal-browser and a launcher in ~/.local/bin.
+- name: Install terminal-browser runtime libraries (Ubuntu)
+  apt:
+    name:
+      - libnss3
+      - libgtk-3-0
+      - "{{ 'libasound2t64' if (ansible_facts['distribution_version'] is version('24.04', '>=')) else 'libasound2' }}"
+      - libgbm1
+  become: true
+  when: ansible_facts['os_family'] == "Debian"
+  tags:
+    - install
+    - dotfiles
+    - terminal-browser
+
+- name: Install terminal-browser runtime libraries (Arch)
+  community.general.pacman:
+    name:
+      - nss
+      - gtk3
+      - alsa-lib
+      - mesa
+    state: present
+  become: true
+  when: ansible_facts['os_family'] == "Archlinux"
+  tags:
+    - install
+    - dotfiles
+    - terminal-browser
+
+- name: Install terminal-browser via curl
+  become: false
+  shell: |
+    curl -fsSL https://terminal-browser.sh/install | bash
+  args:
+    executable: /bin/bash
+    creates: "{{ lookup('env', 'HOME') }}/.local/bin/terminal-browser"
+  environment:
+    TERMINAL_BROWSER_SKIP_SETUP: "1"
+  tags:
+    - install
+    - dotfiles
+    - terminal-browser

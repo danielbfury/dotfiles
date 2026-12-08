@@ -17,4 +17,5 @@
 - import_tasks: tasks/nvm.yaml
 - import_tasks: tasks/rust.yaml
 - import_tasks: tasks/bun.yaml
+- import_tasks: tasks/terminal_browser_linux.yaml
 

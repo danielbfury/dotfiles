@@ -1,0 +1,139 @@
+---
+# mpv video player: the official macOS build from the mpv GitHub releases.
+# Homebrew's mpv cask is disabled because it fails Gatekeeper, so install the
+# app bundle directly. Installs /Applications/mpv.app when it is missing or
+# older than mpv_version, then makes mpv the default app for common video
+# types with utiluti (installed by packages-macos.yaml; duti no longer works).
+#
+# macOS 26.4+ asks "Use / Keep" for every default-app change. Click "Use" on
+# each mpv pop-up; re-run the play afterwards and nothing should change.
+- name: Install mpv and make it the default video player
+  when: ansible_facts['os_family'] == "Darwin"
+  vars:
+    mpv_version: "0.42.0"
+    mpv_app: /Applications/mpv.app
+    mpv_bundle_id: io.mpv
+    # Release builds exist per macOS major version (15, 26, 27 for 0.42.0).
+    mpv_asset: "mpv-v{{ mpv_version }}-macos-{{ ansible_facts['distribution_major_version'] }}-arm.zip"
+    mpv_url: "https://github.com/mpv-player/mpv/releases/download/v{{ mpv_version }}/{{ mpv_asset }}"
+    # Not "ts": that is also TypeScript.
+    mpv_extensions:
+      - mp4
+      - m4v
+      - mov
+      - mkv
+      - webm
+      - avi
+  tags:
+    - install
+    - dotfiles
+    - mpv
+  block:
+    - name: Read the installed mpv version
+      ansible.builtin.command:
+        argv:
+          - plutil
+          - -extract
+          - CFBundleShortVersionString
+          - raw
+          - "{{ mpv_app }}/Contents/Info.plist"
+      register: mpv_installed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install mpv {{ mpv_version }}
+      when: mpv_installed.rc != 0 or mpv_installed.stdout | trim is version(mpv_version, '<')
+      block:
+        - name: Create a temporary directory for the mpv download
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: mpv
+          register: mpv_tmp
+
+        # The zip holds a single mpv.tar.gz, which holds mpv.app.
+        - name: Download the mpv release
+          ansible.builtin.unarchive:
+            src: "{{ mpv_url }}"
+            dest: "{{ mpv_tmp.path }}"
+            remote_src: true
+
+        # unarchive wants GNU tar for .tar.gz; macOS ships bsdtar.
+        - name: Unpack mpv.app
+          ansible.builtin.command:
+            argv:
+              - tar
+              - -xzf
+              - "{{ mpv_tmp.path }}/mpv.tar.gz"
+              - -C
+              - "{{ mpv_tmp.path }}"
+          changed_when: true
+
+        - name: Remove the old mpv.app
+          ansible.builtin.file:
+            path: "{{ mpv_app }}"
+            state: absent
+
+        - name: Copy mpv.app to /Applications
+          ansible.builtin.command:
+            argv:
+              - ditto
+              - "{{ mpv_tmp.path }}/mpv.app"
+              - "{{ mpv_app }}"
+          changed_when: true
+
+        # Downloads made by Ansible are not quarantined, but clear the flag in
+        # case one slipped through, so the ad-hoc signed app opens.
+        - name: Clear the quarantine flag on mpv.app
+          ansible.builtin.command:
+            argv:
+              - xattr
+              - -dr
+              - com.apple.quarantine
+              - "{{ mpv_app }}"
+          changed_when: false
+          failed_when: false
+      always:
+        - name: Remove the mpv download
+          ansible.builtin.file:
+            path: "{{ mpv_tmp.path }}"
+            state: absent
+          when: mpv_tmp.path is defined
+
+    # Until mpv.app is registered, mkv has no real type (only dyn.*), so it
+    # cannot get a default app. Registering again is harmless.
+    - name: Register mpv.app with Launch Services
+      ansible.builtin.command:
+        argv:
+          - /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          - -f
+          - "{{ mpv_app }}"
+      changed_when: false
+
+    - name: Read the default app for each video type
+      ansible.builtin.command:
+        argv:
+          - utiluti
+          - type
+          - -e
+          - "{{ item }}"
+          - --bundle-id
+      loop: "{{ mpv_extensions }}"
+      register: mpv_defaults
+      changed_when: false
+      check_mode: false
+
+    - name: Make mpv the default app for video types
+      ansible.builtin.command:
+        argv:
+          - utiluti
+          - type
+          - set
+          - -e
+          - "{{ item.item }}"
+          - "{{ mpv_bundle_id }}"
+      loop: "{{ mpv_defaults.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stdout | trim != mpv_bundle_id
+      changed_when: true
