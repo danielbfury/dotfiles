@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve repo root whether invoked via symlink (~/.local/bin/rex-agent-hub) or directly.
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+REPO_ROOT="$(cd -P "$SCRIPT_DIR/../../../.." && pwd)"
+HUB_DIR="$REPO_ROOT/tools/rex-agent-hub"
+UI_BIN="$HUB_DIR/dist/rex-agent-ui"
+DAEMON_TS="$HUB_DIR/src/daemon.ts"
+NODE_BIN="${NODE_BIN:-/opt/homebrew/bin/node}"
+[[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || echo node)"
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/rex-agent-hub"
+SIDEBAR_PID_FILE="$CACHE_DIR/sidebar.pid"
+DAEMON_PID_FILE="$CACHE_DIR/daemon.pid"
+mkdir -p "$CACHE_DIR"
+
+run_ui() {
+  if [[ -x "$UI_BIN" ]]; then
+    exec "$UI_BIN" "$@" --daemon-bin "$SCRIPT_DIR/rex-agent-hub-daemon"
+  else
+    exec "$NODE_BIN" "$HUB_DIR/src/ui.ts" "$@" --daemon-bin "$SCRIPT_DIR/rex-agent-hub-daemon"
+  fi
+}
+
+ensure_daemon() {
+  if [[ -f "$DAEMON_PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$DAEMON_PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  "$NODE_BIN" -e '
+    const { spawn } = require("node:child_process");
+    const c = spawn(process.argv[1], [process.argv[2]], { detached: true, stdio: "ignore" });
+    c.unref();
+  ' "$NODE_BIN" "$DAEMON_TS"
+}
+
+cmd="${1:-modal}"
+shift || true
+
+case "$cmd" in
+  daemon)
+    exec "$NODE_BIN" "$DAEMON_TS" "$@"
+    ;;
+  refresh)
+    exec "$NODE_BIN" "$DAEMON_TS" --once
+    ;;
+  ensure-daemon)
+    ensure_daemon
+    ;;
+  modal)
+    ensure_daemon
+    run_ui --modal "$@"
+    ;;
+  waiting)
+    ensure_daemon
+    run_ui --modal --waiting "$@"
+    ;;
+  jump-waiting)
+    ensure_daemon
+    run_ui --jump-waiting "$@"
+    ;;
+  sidebar)
+    ensure_daemon
+    echo "$$" > "$SIDEBAR_PID_FILE"
+    run_ui --sidebar "$@"
+    ;;
+  sidebar-toggle)
+    if [[ -f "$SIDEBAR_PID_FILE" ]]; then
+      pid="$(cat "$SIDEBAR_PID_FILE" 2>/dev/null || true)"
+      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        rm -f "$SIDEBAR_PID_FILE"
+        exit 0
+      fi
+      rm -f "$SIDEBAR_PID_FILE"
+    fi
+    ensure_daemon
+    open -na Ghostty.app --args \
+      --title="Rex Agent Hub" \
+      --window-decoration=none \
+      --window-width=34 \
+      --window-height=46 \
+      --window-padding-x=4 \
+      --window-padding-y=4 \
+      --confirm-close-surface=false \
+      --quit-after-last-window-closed=true \
+      -e "$SCRIPT_DIR/rex-agent-hub" sidebar "$@"
+    ;;
+  *)
+    echo "Usage: rex-agent-hub <modal|waiting|jump-waiting|sidebar|sidebar-toggle|daemon|refresh|ensure-daemon>" >&2
+    exit 2
+    ;;
+esac

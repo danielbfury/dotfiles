@@ -1,0 +1,22 @@
+{
+  "name": "rex-agent-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:daemon": "node src/daemon.ts",
+    "dev:sidebar": "node src/ui.ts --sidebar",
+    "dev:modal": "node src/ui.ts --modal",
+    "build": "mkdir -p dist && npx scriptc build src/ui.ts -o dist/rex-agent-ui && npx scriptc build src/daemon.ts -o dist/rex-agent-daemon",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "tui": "latest"
+  },
+  "devDependencies": {
+    "scriptc": "latest"
+  },
+  "allowScripts": {
+    "scriptc@0.5.2": true
+  }
+}

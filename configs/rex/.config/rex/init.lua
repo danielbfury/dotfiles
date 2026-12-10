@@ -1,15 +1,60 @@
 rex.bind("shift+left", "client.tab.previous")
 rex.bind("shift+right", "client.tab.next")
 
--- rex-agents (https://github.com/irfn/rex-agents), installed by hand.
--- Shift+Cmd+A toggles the agents panel; Cmd+E jumps to the agent waiting on you.
+-- Herdr / tmux-style Ctrl+A prefix bindings (alongside Rex's native Cmd defaults).
+rex.bind("ctrl+a>ctrl+a", "pane.send_key", { key = "ctrl+a" })
+
+-- Panes
+rex.bind("ctrl+a>v", "pane.split.right")
+rex.bind("ctrl+a>-", "pane.split.down")
+rex.bind("ctrl+a>x", "pane.close")
+rex.bind("ctrl+a>z", "pane.zoom")
+rex.bind("ctrl+a>shift+p", "pane.rename")
+rex.bind("ctrl+a>h", "pane.focus.left")
+rex.bind("ctrl+a>j", "pane.focus.down")
+rex.bind("ctrl+a>k", "pane.focus.up")
+rex.bind("ctrl+a>l", "pane.focus.right")
+
+-- Tabs
+rex.bind("ctrl+a>c", "client.tab.new")
+rex.bind("ctrl+a>shift+x", "client.tab.close")
+rex.bind("ctrl+a>shift+t", "client.tab.rename")
+rex.bind("ctrl+a>p", "client.tab.previous")
+rex.bind("ctrl+a>n", "client.tab.next")
+for i = 1, 9 do
+  rex.bind("ctrl+a>" .. i, "client.tab.goto", { index = i })
+end
+
+-- Sessions (equivalent to herdr workspaces)
+rex.bind("ctrl+a>shift+n", "session.new")
+rex.bind("ctrl+a>shift+d", "session.close")
+rex.bind("ctrl+a>shift+w", "session.rename")
+rex.bind("ctrl+a>w", "session.switch")
+rex.bind("ctrl+a>shift+s", "session.switch")
+
+-- UI / Config
+rex.bind("ctrl+a>b", "client.sidebar.toggle")
+rex.bind("ctrl+a>g", "pane.go_to")
+rex.bind("ctrl+a>s", "client.settings")
+rex.bind("ctrl+a>shift+r", "client.config.reload")
+
+-- Custom Rex Agent Hub (floating modal switcher, waiting jump, global Ghostty sidebar, quotas).
+-- Shift+Cmd+A / Ctrl+A a: floating modal switcher + limits
+-- Cmd+E: jump to waiting agent (or waiting modal)
+-- Ctrl+Cmd+A / Ctrl+A Shift+A: toggle global persistent sidebar window
 do
-  local path = os.getenv("HOME") .. "/.local/share/rex/plugins/irfn/rex-agents/lua/rex-agents/init.lua"
+  local path = os.getenv("HOME") .. "/.config/rex/lua/agent_hub.lua"
   local ok, err = pcall(function()
-    dofile(path).setup{ panel_key = "shift+cmd+a", waiting_key = "cmd+e" }
+    dofile(path).setup({
+      modal_key = "shift+cmd+a",
+      modal_prefix_key = "ctrl+a>a",
+      waiting_key = "cmd+e",
+      sidebar_key = "ctrl+cmd+a",
+      sidebar_prefix_key = "ctrl+a>shift+a",
+    })
   end)
   if not ok then
-    rex.log("warn", "rex-agents not loaded: " .. tostring(err))
+    rex.log("warn", "agent_hub not loaded: " .. tostring(err))
   end
 end
 

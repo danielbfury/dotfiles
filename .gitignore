@@ -46,3 +46,7 @@ configs/herdr/.config/herdr/plugins.json
 configs/omniwm/.config/omniwm/settings.toml.*
 configs/omniwm/.config/omniwm/shell/
 configs/opencode/.config/opencode/plugins/herdr-agent-state.js
+
+# rex-agent-hub build artifacts
+tools/rex-agent-hub/node_modules/
+tools/rex-agent-hub/dist/

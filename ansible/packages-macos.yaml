@@ -82,6 +82,7 @@
       - anomalyco/tap/hex
       - antigravity-cli
       - rex-app # Rex terminal and multiplexer by Superlogical (links the rex CLI)
+      - codexbar # AI coding agent usage/quota monitor (links the codexbar CLI)
       - terminal-browser # Chromium inside the terminal via kitty graphics (works in Rex/Ghostty)
 
     homebrew_taps:
