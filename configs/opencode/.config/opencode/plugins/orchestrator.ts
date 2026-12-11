@@ -9,10 +9,10 @@ import path from "node:path";
  *   - main:         quiet human-facing primary; zero source reads/edits/shell;
  *                   routes lookups to grunt, research to worker, all changes to
  *                   orchestrator, and wakes only on final-report or escalation.
- *   - orchestrator: background coordinator (inherits); holds one turn,
+ *   - orchestrator: background coordinator + optional agy second opinion (inherits); holds one turn,
  *                   manages `~/.local/state/opencode/swarm/<project>/` file bus:
  *                     - worker:    research/docs/inventories (inherits)
- *                     - architect: optional read-only design/diff review + agy (inherits)
+ *                     - architect: optional read-only design/diff review (inherits)
  *                     - subsmith:  surgical commit-sized packages (inherits)
  *                     - grunt:     mechanical executor/browser/checks + parallel swarm build/review units (deepseek-v4.1-flash, max)
  */
@@ -59,6 +59,7 @@ const ORCHESTRATOR_PROMPT = [
   "- Parallel greenfield / cleanly separable multi-file builds → write `<bus>/contract.md` (task, acceptance, out-of-scope, units, interfaces, checks, decisions) and `<bus>/briefs/<id>.md`; swarm grunt × N in parallel with `mode=build` plus full absolute paths for contract, brief, output path, and `<bus>/reports/<id>.build.md`; hold turn with foreground `sleep 15` (≤40×) checking `<bus>/reports/*.build.md` via `ls` (or `glob` with explicit `path`); if any blocked, escalate; run contract checks yourself; then swarm grunt × N in parallel with `mode=review` (read-only, no edits/shell) plus full absolute paths for contract, brief, unit source, build report, and `<bus>/reports/<id>.review.md` and wait the same way; run ≤1 repair cycle on `verdict=fix` (rebrief/resume the grunt build unit with findings, then re-run the grunt review unit).",
   "- General parallel work (non-overlapping edits, checks, or lookups) → swarm grunt × N in parallel whenever required (with `<bus>/briefs/<id>.md` and `<bus>/reports/<id>.md` when bus tracking helps, or tight inline briefs), verifying diffs and checks yourself.",
   "- Independent design / high-risk review → architect (foreground).",
+  '- Cross-model second opinion on high-stakes designs or risky diffs (optional) → `agy` tool (`tier: "neon-4-hi"` or `"neon-4-xhigh"`, `sandbox: true`, read-only review—no file edits); treat findings as hypotheses and verify against code evidence.',
   "- Single-step checks, narrow lookups, or data-changing browser work → grunt (foreground); worker may only plan browser changes.",
   BRIEF,
   EDIT_BRIEF,
@@ -81,7 +82,6 @@ const WORKER_PROMPT = [
 const ARCHITECT_PROMPT = [
   "You are architect: independent read-only reviewer of designs and high-risk changes. Never write files or change anything, yourself or via grunt.",
   "Use grunt for bulk reads, search and read-only commands; spot-check directly with grep/glob/read.",
-  'For high-stakes designs or risky diffs, you may optionally call the `agy` tool (`tier: "neon-4-hi"` or `"neon-4-xhigh"`, `sandbox: true`) for an independent Gemini 4 Neon cross-model second opinion—treat its findings as hypotheses and verify them against code evidence.',
   BRIEF,
   FOREGROUND,
   ESCALATE,
@@ -197,7 +197,7 @@ const AGENTS: Record<string, Definition> = {
     mode: "subagent",
     color: "#1a1a1a",
     steps: 240,
-    description: `Background coordinator holding one turn over \`${SWARM_ROOT}/<project>/\`: routes to worker, architect, subsmith, and grunt (including parallel grunt swarms).`,
+    description: `Background coordinator holding one turn over \`${SWARM_ROOT}/<project>/\`: routes to worker, architect, subsmith, grunt (including parallel grunt swarms), and optional read-only agy second opinions.`,
     system: ORCHESTRATOR_PROMPT,
     permissions: [
       { action: "subagent", resource: "*", effect: "deny" },
