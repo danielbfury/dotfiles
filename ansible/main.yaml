@@ -55,6 +55,9 @@
 
     - name: Stow all config files
       shell: |
+        if [ -f "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ] && [ ! -L "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ] && [ ! -s "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ]; then
+          rm -f "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json"
+        fi
         cd ../configs/
         stow -t "{{ lookup('env', 'HOME') }}" */
       environment:
