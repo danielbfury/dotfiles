@@ -1,0 +1,255 @@
+---
+# Omarchy-specific packages and runtimes.
+# Omarchy already pre-installs: base-devel, git, ffmpeg, fzf, herdr, lazygit,
+# neovim (omarchy-nvim), ripgrep, tldr, tmux, unzip, uv, wl-clipboard, zip,
+# qpdf, xdg-utils, mise-bin, nodejs, yay, and desktop runtime libs (nss, gtk3,
+# alsa-lib, mesa). Linuxbrew is not needed on Omarchy.
+
+- name: Install missing CLI tools via pacman
+  community.general.pacman:
+    name:
+      - git-delta
+      - parallel
+      - rclone
+      - stow
+      - yazi
+      - zsh
+      - 7zip
+      - tuicr
+      - himalaya
+      - python-pipx
+    state: present
+    update_cache: true
+  become: true
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - himalaya
+    - rclone
+
+# --- Terminal (keep Omarchy's default foot; Ghostty requires OpenGL 4.3+) ---
+- name: Check Omarchy default terminal
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-default-terminal
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  register: omarchy_current_terminal
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - dotfiles
+
+- name: Ensure foot is default Omarchy terminal
+  become: false
+  ansible.builtin.shell: |
+    /usr/share/omarchy/bin/omarchy-default-terminal foot || true
+    grep -qxF "foot.desktop" "$HOME/.config/xdg-terminals.list"
+  args:
+    executable: /bin/bash
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: omarchy_current_terminal.stdout | default('') | trim != 'foot'
+  tags:
+    - install
+    - dotfiles
+
+# --- VS Code ([omarchy] repo + Omarchy keyring default; keeps stowed settings.json intact) ---
+- name: Install VS Code from Omarchy repo
+  community.general.pacman:
+    name: visual-studio-code-bin
+    state: present
+  become: true
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - vscode
+
+- name: Ensure ~/.vscode directory exists
+  become: false
+  ansible.builtin.file:
+    path: "{{ lookup('env', 'HOME') }}/.vscode"
+    state: directory
+    mode: "0755"
+  tags:
+    - install
+    - dotfiles
+    - vscode
+
+- name: Configure VS Code argv.json for gnome-libsecret (Omarchy default)
+  become: false
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.vscode/argv.json"
+    mode: "0644"
+    force: false
+    content: |
+      // This configuration file allows you to pass permanent command line arguments to VS Code.
+      // Only a subset of arguments is currently supported to reduce the likelihood of breaking
+      // the installation.
+      //
+      // PLEASE DO NOT CHANGE WITHOUT UNDERSTANDING THE IMPACT
+      //
+      // NOTE: Changing this file requires a restart of VS Code.
+      {
+        "password-store":"gnome-libsecret"
+      }
+  tags:
+    - install
+    - dotfiles
+    - vscode
+
+# --- OpenCode (Omarchy curated AI CLI from [omarchy] repo + agent integrations) ---
+- name: Check if OpenCode is installed
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-install-ai-cli --check opencode
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  register: omarchy_opencode_check
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - packages
+    - opencode
+
+- name: Install OpenCode via Omarchy AI CLI installer
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-install-ai-cli opencode
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: omarchy_opencode_check.rc != 0
+  tags:
+    - install
+    - packages
+    - opencode
+
+# --- gogcli (Google Suite CLI - AUR prebuilt binary) ---
+- name: Check if gogcli is installed
+  become: false
+  ansible.builtin.shell: pacman -Q gogcli-bin || pacman -Q gogcli || command -v gog
+  register: gogcli_check
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - packages
+    - gogcli
+
+- name: Clone gogcli-bin AUR repository
+  become: false
+  ansible.builtin.git:
+    repo: https://aur.archlinux.org/gogcli-bin.git
+    dest: /tmp/gogcli-bin
+    force: true
+  when: gogcli_check.rc != 0
+  tags:
+    - install
+    - packages
+    - gogcli
+
+- name: Build gogcli-bin package
+  become: false
+  ansible.builtin.shell: makepkg -f --noconfirm
+  args:
+    chdir: /tmp/gogcli-bin
+  when: gogcli_check.rc != 0
+  tags:
+    - install
+    - packages
+    - gogcli
+
+- name: Install built gogcli-bin package
+  become: true
+  ansible.builtin.shell: pacman -U --noconfirm /tmp/gogcli-bin/gogcli-bin-*.pkg.tar.*
+  when: gogcli_check.rc != 0
+  tags:
+    - install
+    - packages
+    - gogcli
+
+# --- Runtimes via Omarchy's mise (`omarchy-install-dev-env`) ---
+- name: List globally installed mise runtimes
+  become: false
+  ansible.builtin.command: mise ls --installed --offline --json
+  register: mise_installed_raw
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - mise
+    - nvm
+    - bun
+
+- name: Install Node.js via Omarchy mise dev-env
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-install-dev-env node
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: >-
+    'node' not in
+    (mise_installed_raw.stdout | default('{}', true) | from_json)
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - mise
+    - nvm
+
+- name: Install Bun via Omarchy mise dev-env
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-install-dev-env bun
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: >-
+    'bun' not in
+    (mise_installed_raw.stdout | default('{}', true) | from_json)
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - mise
+    - bun
+
+- name: Install clang required by Omarchy Rust dev-env
+  community.general.pacman:
+    name: clang
+    state: present
+  become: true
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - mise
+    - rust
+
+- name: Install Rust via Omarchy dev-env
+  become: false
+  ansible.builtin.command: /usr/share/omarchy/bin/omarchy-install-dev-env rust
+  args:
+    creates: "{{ lookup('env', 'HOME') }}/.cargo/bin/rustup"
+  environment:
+    OMARCHY_PATH: /usr/share/omarchy
+    PATH: "/usr/share/omarchy/bin:{{ ansible_facts['env']['PATH'] }}"
+  tags:
+    - install
+    - dotfiles
+    - packages
+    - mise
+    - rust
+
+# --- terminal-browser (not in Omarchy) ---
+- import_tasks: tasks/terminal_browser_linux.yaml
