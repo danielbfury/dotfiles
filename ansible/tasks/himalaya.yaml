@@ -1,11 +1,26 @@
 # Himalaya CLI email client with email-oauth2-proxy for OAuth2 authentication
-# Prerequisites: homebrew (for pipx) and rustup (for cargo) - included before this file in main.yaml
+# On Omarchy, himalaya and python-pipx come from Arch official repos (no Linuxbrew/cargo build).
+# On other OSes, prerequisites are homebrew (for pipx) and rustup (for cargo).
 
 # Installation tasks
+- name: Install himalaya and python-pipx via pacman (Omarchy)
+  community.general.pacman:
+    name:
+      - himalaya
+      - python-pipx
+    state: present
+  become: true
+  when: is_omarchy | default(false)
+  tags:
+    - install
+    - packages
+    - himalaya
+
 - name: Install pipx via homebrew
   community.general.homebrew:
     name: pipx
     state: present
+  when: not (is_omarchy | default(false))
   tags:
     - install
     - packages
@@ -38,6 +53,7 @@
     PATH: "{{ lookup('env', 'HOME') }}/.cargo/bin:/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
   args:
     creates: "{{ lookup('env', 'HOME') }}/.cargo/bin/himalaya"
+  when: not (is_omarchy | default(false))
   tags:
     - install
     - packages

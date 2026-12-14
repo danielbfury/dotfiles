@@ -24,7 +24,7 @@
       - mesa
     state: present
   become: true
-  when: ansible_facts['os_family'] == "Archlinux"
+  when: ansible_facts['os_family'] == "Archlinux" and not (is_omarchy | default(false))
   tags:
     - install
     - dotfiles

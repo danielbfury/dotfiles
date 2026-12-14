@@ -1,6 +1,6 @@
 # Ansible Installation and Setup
 
-Ansible is used to automate the installation of packages and configuration for macOS, Ubuntu/WSL, and Arch-based distros (Arch, CachyOS, Manjaro, etc.).
+Ansible is used to automate the installation of packages and configuration for macOS, Ubuntu/WSL, Omarchy, and other Arch-based distros (Arch, CachyOS, Manjaro, etc.).
 
 ## Prerequisites
 
@@ -59,6 +59,18 @@ This runs the main Ansible playbook with `--ask-become-pass` (sudo) and `--ask-v
 
 **Other:** VS Code, Ghostty (clayrisser OBS apt repo), Rust
 
+### Omarchy
+
+Omarchy is detected via `/usr/share/omarchy/version` and uses `packages-omarchy.yaml` (no Linuxbrew, skipping packages already in `omarchy-base.packages`):
+
+**System packages (pacman):** git-delta, parallel, rclone, stow, yazi, zsh, 7zip, tuicr, himalaya, python-pipx, clang
+
+**Omarchy repo / native scripts:** Foot (`omarchy-default-terminal foot`, keeping Omarchy's default), VS Code (`visual-studio-code-bin` + `gnome-libsecret` `argv.json`), OpenCode (`omarchy-install-ai-cli opencode`)
+
+**Runtimes:** Node.js, Bun, and Rust via `omarchy-install-dev-env` (`mise` / `rustup`)
+
+**Other:** `gogcli-bin` (AUR prebuilt binary), `terminal-browser`
+
 ### Arch (Arch, CachyOS, Manjaro, ...)
 
 **System packages (pacman):** base-devel, git, ghostty, xdg-utils
@@ -86,7 +98,8 @@ See `packages-macos.yaml` for the full list.
 ansible/
   main.yaml              # Entry point - runs all tasks
   packages-ubuntu.yaml   # Ubuntu/WSL specific packages
-  packages-arch.yaml     # Arch-based specific packages
+  packages-omarchy.yaml  # Omarchy specific packages (native pacman, [omarchy] repo, mise)
+  packages-arch.yaml     # Non-Omarchy Arch-based specific packages
   packages-macos.yaml    # macOS specific packages (uses geerlingguy.mac role)
   tasks/
     env.yaml             # .env file (vault-encrypted)

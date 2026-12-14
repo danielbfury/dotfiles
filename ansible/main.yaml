@@ -3,10 +3,24 @@
   hosts: localhost
   gather_facts: yes # Ensure facts are gathered, aka the distribution
   tasks:
+    # Ansible reports distribution=Archlinux on Omarchy because /etc/arch-release exists,
+    # so detect Omarchy via its installation marker.
+    - name: Detect Omarchy
+      ansible.builtin.stat:
+        path: /usr/share/omarchy/version
+      register: omarchy_version_file
+      tags:
+        - always
+
+    - name: Set Omarchy fact
+      ansible.builtin.set_fact:
+        is_omarchy: "{{ omarchy_version_file.stat.exists }}"
+      tags:
+        - always
+
     - include_tasks: tasks/env.yaml
     - include_tasks: tasks/ssh.yaml
     - include_tasks: tasks/git.yaml
-    - include_tasks: tasks/rust.yaml
     - include_tasks: tasks/tmux.yaml
 
     # Install OS specific packages
@@ -15,8 +29,13 @@
       tags:
         - always
 
+    - include_tasks: packages-omarchy.yaml
+      when: is_omarchy
+      tags:
+        - always
+
     - include_tasks: packages-arch.yaml
-      when: ansible_facts['os_family'] == "Archlinux"
+      when: ansible_facts['os_family'] == "Archlinux" and not is_omarchy
       tags:
         - always
 
@@ -25,7 +44,7 @@
       tags:
         - always
 
-    # himalaya needs brew (pipx) and cargo, installed by the tasks above
+    # himalaya uses pacman on Omarchy, or brew (pipx) + cargo on other OSes
     - include_tasks: tasks/himalaya.yaml
       tags:
         - himalaya
