@@ -66,7 +66,6 @@
       - lazygit
       - neovim
       - parallel
-      - anomalyco/tap/opencode-v2
       - rclone
       - ripgrep
       - stow
@@ -83,6 +82,32 @@
       - qpdf # PDF decryption and transformation tool
     state: present
     path: /home/linuxbrew/.linuxbrew/bin
+  tags:
+    - install
+    - homebrew
+    - packages
+
+- name: Check if opencode is already installed
+  become: false
+  ansible.builtin.command: which opencode
+  environment:
+    PATH: "/home/linuxbrew/.linuxbrew/bin:{{ ansible_facts['env']['PATH'] }}"
+  register: opencode_binary
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  tags:
+    - install
+    - homebrew
+    - packages
+
+- name: Install opencode via Homebrew if not already installed
+  become: false
+  community.general.homebrew:
+    name: opencode
+    state: present
+    path: /home/linuxbrew/.linuxbrew/bin
+  when: opencode_binary.rc != 0
   tags:
     - install
     - homebrew

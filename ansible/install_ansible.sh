@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 # This script installs ansible and the roles required to use it 
 # For macos see roles: https://github.com/geerlingguy/mac-dev-playbook 

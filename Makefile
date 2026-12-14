@@ -37,7 +37,8 @@ check:
 	cd ansible && ansible-playbook main.yaml --syntax-check
 
 # Full installation
-install: 
+install:
+	@command -v ansible-playbook >/dev/null 2>&1 || $(MAKE) install_ansible
 	cd ansible && ansible-playbook main.yaml --ask-become-pass --ask-vault-pass
 
 # Dotfiles configurations

@@ -57,3 +57,22 @@
     - install
     - dotfiles
     - nvm
+
+- name: Symlink nvm default node, npm, and npx into ~/.local/bin
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export NVM_DIR="$HOME/.nvm"
+    [ -s "/home/linuxbrew/.linuxbrew/opt/nvm/nvm.sh" ] && \. "/home/linuxbrew/.linuxbrew/opt/nvm/nvm.sh"
+    NODE_BIN="$(dirname "$(nvm which default)")"
+    mkdir -p "$HOME/.local/bin"
+    for bin in node npm npx; do
+      if [ -e "$NODE_BIN/$bin" ]; then
+        ln -sfn "$NODE_BIN/$bin" "$HOME/.local/bin/$bin"
+      fi
+    done
+  args:
+    executable: /bin/bash
+  tags:
+    - install
+    - dotfiles
+    - nvm
