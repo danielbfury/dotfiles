@@ -50,6 +50,12 @@ export interface QuotaWindow {
   resets_at: string | null;
   window_minutes: number | null;
   pace_summary?: string | null;
+  status?: string | null;
+}
+
+export interface RateLimitInfo {
+  window: string;
+  resets_at: string | null;
 }
 
 export interface ProviderBalance {
@@ -69,9 +75,11 @@ export interface ProviderLimit {
   id: string;
   name: string;
   account?: string | null;
+  active?: boolean;
   plan?: string | null;
   source: string;
   windows: QuotaWindow[];
+  rate_limited?: RateLimitInfo | null;
   balance?: ProviderBalance | null;
   today?: TodayStats | null;
   week_cost_usd?: number | null;

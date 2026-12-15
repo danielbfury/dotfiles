@@ -88,8 +88,8 @@ case "$cmd" in
     open -na Ghostty.app --args \
       --title="Rex Agent Hub" \
       --window-decoration=none \
-      --window-width=34 \
-      --window-height=46 \
+      --window-width=42 \
+      --window-height=50 \
       --window-padding-x=4 \
       --window-padding-y=4 \
       --confirm-close-surface=false \

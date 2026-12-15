@@ -16,7 +16,7 @@ precautions taken before anything went wrong. Engine details are as of
 | Pinning a branch *(risk)* | A branch moves, and the installed renderer doesn't | Pin a full 40-character commit |
 | Emitting with `--release` *(risk)* | Release and dev builds can differ in a float's last digit, so plans show spurious diffs | Always `PSYCHOPOMP_MEDIA=plan cargo run -p <crate>` (dev), as `verify` does |
 | Reading the engine docs from GitHub `main` | `main` can be ahead of the commit you build against | Read them at your commit (SKILL.md) |
-| The global skill hiding the repo skill | Same ID `psychopomp`, and OpenCode prefers the global one | Open the engine's files by path |
+| Global vs. repo skill shadowing | Both `~/.agents/skills/psychopomp` and the repo's `.agents/skills/psychopomp` share ID `psychopomp` | Open the engine's files by path |
 | Taking the engine docs at their word | Some claims don't match the code (SKILL.md lists them) | Check flags and signatures in the source |
 
 ## Voice and credits

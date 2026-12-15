@@ -16,30 +16,8 @@
       "url": "https://forge.focaldata.dev/mcp",
       "disabled": true
     },
-    "kubefwd": {
-      "command": "kubefwd",
-      "args": ["mcp"],
-      "disabled": true
-    },
     "notion": {
       "url": "https://mcp.notion.com/mcp"
-    },
-    "playwright": {
-      "command": "npx",
-      "args": ["@playwright/mcp@latest", "--extension"],
-      "disabled": true
-    },
-    "zen": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@mozilla/firefox-devtools-mcp@latest",
-        "--firefox-path",
-        "/Applications/Zen.app/Contents/MacOS/zen",
-        "--profile-path",
-        "/Users/ice/.cache/zen-mcp-profile"
-      ],
-      "disabled": true
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/"
@@ -115,10 +93,6 @@
     "composio": {
       "url": "https://connect.composio.dev/mcp",
       "disabled": true
-    },
-    "browse": {
-      "command": "npx",
-      "args": ["-y", "@opencode/browse@latest", "mcp"]
     }
   }
 }

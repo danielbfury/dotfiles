@@ -63,6 +63,7 @@
         state: directory
         mode: "0755"
       loop:
+        - .agents/skills
         - .gemini/config
         - .gemini/antigravity-cli
         - .config/rex

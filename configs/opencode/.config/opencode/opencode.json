@@ -39,11 +39,6 @@
           "Authorization": "ApiKey {env:FD_FORGE_MCP_API_KEY}"
         }
       },
-      "kubefwd": {
-        "type": "local",
-        "command": ["kubefwd", "mcp"],
-        "disabled": true
-      },
       "notion": {
         "type": "remote",
         "url": "https://mcp.notion.com/mcp"
@@ -59,19 +54,6 @@
         "environment": {
           "PLAYWRIGHT_MCP_EXTENSION_TOKEN": "DyfBXYMo3SK2ZVreuIp08aJFqMHUl1196yS6U2fBO_0"
         }
-      },
-      "zen": {
-        "type": "local",
-        "command": [
-          "npx",
-          "-y",
-          "@mozilla/firefox-devtools-mcp@latest",
-          "--firefox-path",
-          "/Applications/Zen.app/Contents/MacOS/zen",
-          "--profile-path",
-          "/Users/ice/.cache/zen-mcp-profile"
-        ],
-        "disabled": true
       },
       "github": {
         "type": "remote",
@@ -170,14 +152,6 @@
         "type": "remote",
         "url": "https://connect.composio.dev/mcp",
         "disabled": true
-      },
-      "browse": {
-        "type": "local",
-        "command": ["npx", "-y", "@opencode/browse@latest", "mcp"]
-      },
-      "isocast": {
-        "type": "local",
-        "command": ["/Applications/Isocast.app/Contents/MacOS/isocast", "mcp"]
       }
     }
   },

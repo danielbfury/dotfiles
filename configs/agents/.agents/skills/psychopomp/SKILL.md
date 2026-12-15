@@ -50,17 +50,17 @@ The engine's own skills, docs and example scenes are the API reference.
 
 ## Read the engine's own docs, at your commit
 
-This skill has the same ID as the engine repository's
-`.agents/skills/psychopomp` skill. OpenCode prefers
-`~/.config/opencode/skills` over a project's `.agents/skills`, so the engine
-skill is hidden. Open its files by path, from the engine root:
+This skill lives in `~/.agents/skills/psychopomp` and shares its ID with the
+engine repository's `.agents/skills/psychopomp` skill. Depending on the agent
+and workspace, one may shadow the other, so always open the engine's files by
+path from the engine root:
 
 - `.agents/skills/psychopomp/SKILL.md`: the video playbook (Style Kits, the
   steps from facts to render, and extending the engine). `STORY.md`: story,
   narration and visual voice.
 - `.agents/skills/explainer-motion/SKILL.md` and `TECHNIQUES.md`: motion rules,
   beats and motion tokens. This skill has its own ID, so it isn't hidden, but
-  it loads only where OpenCode discovers it (inside the engine repo).
+  it loads only where the agent discovers it (inside the engine repo).
   Anywhere else, open it by path.
 - `AGENTS.md` (commands, verify, a shared machine), `README.md` (quick start
   and the example index), `CONTEXT.md` (domain language), `ARCHITECTURE.md`,

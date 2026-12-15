@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { findCodexBarBin, findOpenCodeBin, HOME } from "./paths.ts";
+import { findCodexBarBin, findCodexBin, HOME } from "./paths.ts";
 import type { LimitsState, ProviderLimit, QuotaWindow, TodayStats } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -215,15 +216,70 @@ async function fetchCodexBarProvider(codexbarBin: string, provider: string): Pro
   }
 }
 
-interface OpenCodeStatsResult {
-  sessions?: number;
-  cost?: number;
-  tokens?: {
-    input?: number;
-    output?: number;
-    reasoning?: number;
-    cache?: { write?: number };
-  };
+interface OpenCodeStatsRow {
+  cost?: number | null;
+  inp?: number | null;
+  cw?: number | null;
+  outp?: number | null;
+  reas?: number | null;
+  sessions?: number | null;
+}
+
+export function defaultOpenCodeDbPath(): string {
+  return join(
+    process.env.XDG_DATA_HOME || join(HOME, ".local/share"),
+    "opencode",
+    "opencode.db",
+  );
+}
+
+/**
+ * Reads today's OpenCode usage directly from SQLite (read-only) rather than
+ * invoking `opencode stats`, which connects to `opencode serve --service` and
+ * can trigger recovery kills/restarts when the service is slow under load.
+ */
+export function readOpenCodeTodayStats(
+  dbPath = defaultOpenCodeDbPath(),
+  now = new Date(),
+): TodayStats | null {
+  if (!existsSync(dbPath)) return null;
+
+  const midnightMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1000 });
+    const row = db
+      .prepare(
+        `SELECT
+          COALESCE(SUM(json_extract(m.data, '$.cost')), 0) AS cost,
+          COALESCE(SUM(json_extract(m.data, '$.tokens.input')), 0) AS inp,
+          COALESCE(SUM(json_extract(m.data, '$.tokens.cache.write')), 0) AS cw,
+          COALESCE(SUM(json_extract(m.data, '$.tokens.output')), 0) AS outp,
+          COALESCE(SUM(json_extract(m.data, '$.tokens.reasoning')), 0) AS reas,
+          COUNT(DISTINCT CASE WHEN s.parent_id IS NULL THEN m.session_id END) AS sessions
+        FROM session_message m
+        LEFT JOIN session_v2 s ON s.id = m.session_id
+        WHERE m.time_created >= ? AND m.type = 'assistant'`,
+      )
+      .get(midnightMs) as OpenCodeStatsRow | undefined;
+
+    if (!row) return null;
+
+    return {
+      in_tokens: Number(row.inp ?? 0) + Number(row.cw ?? 0),
+      out_tokens: Number(row.outp ?? 0) + Number(row.reas ?? 0),
+      cost_usd: typeof row.cost === "number" && Number.isFinite(row.cost) ? row.cost : 0,
+      sessions: Number(row.sessions ?? 0),
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore close error
+    }
+  }
 }
 
 async function fetchOpenCodeStats(): Promise<{
@@ -231,94 +287,135 @@ async function fetchOpenCodeStats(): Promise<{
   weekCost: number | null;
   monthCost: number | null;
 }> {
-  const bin = findOpenCodeBin();
-  if (!bin) return { today: null, weekCost: null, monthCost: null };
-
-  const d0 = await runExec(bin, ["stats", "--days", "0", "--json"], 10000);
-
-  const parse = (raw: string): OpenCodeStatsResult | null => {
-    try {
-      return JSON.parse(raw) as OpenCodeStatsResult;
-    } catch {
-      return null;
-    }
-  };
-
-  const s0 = d0.ok ? parse(d0.stdout) : null;
-
-  const today: TodayStats | null = s0
-    ? {
-        in_tokens: (s0.tokens?.input ?? 0) + (s0.tokens?.cache?.write ?? 0),
-        out_tokens: (s0.tokens?.output ?? 0) + (s0.tokens?.reasoning ?? 0),
-        cost_usd: typeof s0.cost === "number" ? s0.cost : null,
-        sessions: s0.sessions ?? 0,
-      }
-    : null;
-
   return {
-    today,
+    today: readOpenCodeTodayStats(),
     weekCost: null,
     monthCost: null,
   };
+}
+
+interface AuthSwitcherWindow {
+  utilization?: number;
+  reset?: number;
+  status?: string;
+  prefix?: string;
+}
+
+interface AuthSwitcherState {
+  currentAccount?: string;
+  usage?: Record<
+    string,
+    {
+      session5h?: AuthSwitcherWindow;
+      weekly7d?: AuthSwitcherWindow;
+      weekly7dSonnet?: AuthSwitcherWindow;
+      weekly7dFable?: AuthSwitcherWindow;
+      rejected?: AuthSwitcherWindow;
+      timestamp?: string;
+    }
+  >;
+}
+
+function toResetMs(reset: number | undefined): number {
+  if (typeof reset !== "number" || !Number.isFinite(reset) || reset <= 0) return 0;
+  return reset < 1e12 ? reset * 1000 : reset;
+}
+
+function shortRateLimitWindow(prefix: string | undefined): string {
+  if (!prefix) return "limit";
+  const match = prefix.match(/-(5h|7d|30d|sonnet|fable|opus)$/i);
+  if (match) return match[1].toLowerCase();
+  const parts = prefix.split("-");
+  return parts[parts.length - 1] || "limit";
+}
+
+export function parseAuthSwitcherState(raw: AuthSwitcherState, now = Date.now()): ProviderLimit[] {
+  const results: ProviderLimit[] = [];
+  for (const [acct, data] of Object.entries(raw.usage ?? {})) {
+    const isActive = acct === raw.currentAccount;
+    const allRaw = [data.session5h, data.weekly7d, data.weekly7dSonnet, data.weekly7dFable];
+    const hasActivity =
+      isActive ||
+      allRaw.some((w) => {
+        if (!w || typeof w.utilization !== "number" || !Number.isFinite(w.utilization)) return false;
+        const resetMs = toResetMs(w.reset);
+        return (w.utilization > 0 && (resetMs === 0 || resetMs > now)) || resetMs > now;
+      });
+    if (!hasActivity) continue;
+
+    const windows: QuotaWindow[] = [];
+    const addWin = (
+      id: string,
+      label: string,
+      mins: number,
+      w: AuthSwitcherWindow | undefined,
+      alwaysInclude: boolean,
+    ) => {
+      if (!w || typeof w.utilization !== "number" || !Number.isFinite(w.utilization)) return;
+      const resetMs = toResetMs(w.reset);
+      const expired = resetMs > 0 && resetMs <= now;
+      // Anthropic ratelimit headers report utilization as a ratio (e.g. 0.08, 0.9, 1.02, 1.1).
+      const pct = expired ? 0 : Math.max(0, w.utilization <= 2 ? w.utilization * 100 : w.utilization);
+      if (!alwaysInclude && pct === 0 && resetMs <= now) return;
+      windows.push({
+        id,
+        label,
+        used_pct: pct,
+        resets_at: resetMs > now ? new Date(resetMs).toISOString() : null,
+        window_minutes: mins,
+        status: expired ? null : w.status || null,
+      });
+    };
+    addWin("5h", "5h", 300, data.session5h, true);
+    addWin("7d", "7d", 10080, data.weekly7d, true);
+    addWin("7d-sonnet", "7d Sonnet", 10080, data.weekly7dSonnet, false);
+    addWin("7d-fable", "7d Fable", 10080, data.weekly7dFable, false);
+    if (windows.length === 0) continue;
+
+    let rateLimited: ProviderLimit["rate_limited"] = null;
+    if (data.rejected?.status === "rejected") {
+      const rejResetMs = toResetMs(data.rejected.reset);
+      if (rejResetMs === 0 || rejResetMs > now) {
+        rateLimited = {
+          window: shortRateLimitWindow(data.rejected.prefix),
+          resets_at: rejResetMs > now ? new Date(rejResetMs).toISOString() : null,
+        };
+      }
+    } else {
+      const rejWin = windows.find((w) => w.status === "rejected" || w.used_pct >= 100);
+      if (rejWin && rejWin.status === "rejected") {
+        rateLimited = {
+          window: rejWin.label,
+          resets_at: rejWin.resets_at,
+        };
+      }
+    }
+
+    results.push({
+      id: `claude:${acct}`,
+      name: `Claude · ${acct}`,
+      account: acct,
+      active: isActive,
+      source: "auth-switcher",
+      windows,
+      rate_limited: rateLimited,
+      updated_at: data.timestamp ?? new Date(now).toISOString(),
+    });
+  }
+
+  results.sort((a, b) => {
+    if (Boolean(a.active) !== Boolean(b.active)) return a.active ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  return results;
 }
 
 function readAuthSwitcherClaudeAccounts(): ProviderLimit[] {
   const path = join(HOME, ".config/opencode/auth-switcher-state.json");
   if (!existsSync(path)) return [];
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as {
-      currentAccount?: string;
-      usage?: Record<
-        string,
-        {
-          session5h?: { utilization?: number; reset?: number; status?: string };
-          weekly7d?: { utilization?: number; reset?: number; status?: string };
-          weekly7dSonnet?: { utilization?: number; reset?: number; status?: string };
-          timestamp?: string;
-        }
-      >;
-    };
-    const results: ProviderLimit[] = [];
-    const now = Date.now();
-    for (const [acct, data] of Object.entries(raw.usage ?? {})) {
-      const windows: QuotaWindow[] = [];
-      const addWin = (
-        id: string,
-        label: string,
-        mins: number,
-        w?: { utilization?: number; reset?: number },
-      ) => {
-        if (!w || typeof w.utilization !== "number") return;
-        const resetMs =
-          typeof w.reset === "number" && w.reset > 0
-            ? w.reset < 1e12
-              ? w.reset * 1000
-              : w.reset
-            : 0;
-        const pct = w.utilization <= 1 ? w.utilization * 100 : w.utilization;
-        if (pct === 0 && resetMs <= now) return;
-        windows.push({
-          id,
-          label,
-          used_pct: clampPct(pct),
-          resets_at: resetMs > now ? new Date(resetMs).toISOString() : null,
-          window_minutes: mins,
-        });
-      };
-      addWin("5h", "5h", 300, data.session5h);
-      addWin("7d", "7d", 10080, data.weekly7d);
-      addWin("7d-sonnet", "7d Sonnet", 10080, data.weekly7dSonnet);
-      if (windows.length === 0) continue;
-      results.push({
-        id: `claude:${acct}`,
-        name: `Claude (${acct})`,
-        account: acct === raw.currentAccount ? `${acct} (active)` : acct,
-        source: "auth-switcher",
-        windows,
-        updated_at: data.timestamp ?? new Date().toISOString(),
-      });
-    }
-    return results;
+    const raw = JSON.parse(readFileSync(path, "utf8")) as AuthSwitcherState;
+    return parseAuthSwitcherState(raw);
   } catch {
     return [];
   }
@@ -421,13 +518,17 @@ function readPiTodayStats(): TodayStats | null {
 
 export async function collectAllLimits(): Promise<LimitsState> {
   const codexbarBin = findCodexBarBin();
+  const codexInstalled = findCodexBin() !== null;
+  const codexAuthExists = existsSync(join(process.env.CODEX_HOME || join(HOME, ".codex"), "auth.json"));
   const providers: ProviderLimit[] = [];
 
   const [agy, ocGo, claude, codex, ocStats] = await Promise.all([
     codexbarBin ? fetchCodexBarProvider(codexbarBin, "antigravity") : Promise.resolve(null),
     codexbarBin ? fetchCodexBarProvider(codexbarBin, "opencodego") : Promise.resolve(null),
     codexbarBin ? fetchCodexBarProvider(codexbarBin, "claude") : Promise.resolve(null),
-    codexbarBin ? fetchCodexBarProvider(codexbarBin, "codex") : Promise.resolve(null),
+    codexbarBin && (codexInstalled || codexAuthExists)
+      ? fetchCodexBarProvider(codexbarBin, "codex")
+      : Promise.resolve(null),
     fetchOpenCodeStats(),
   ]);
 
@@ -464,7 +565,7 @@ export async function collectAllLimits(): Promise<LimitsState> {
     providers.push(acct);
   }
 
-  if (codex && (codex.windows.length > 0 || codex.error)) {
+  if (codex && (codex.windows.length > 0 || (codexInstalled && codex.error))) {
     providers.push(codex);
   }
 
