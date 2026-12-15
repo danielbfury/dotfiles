@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import { createTestApp } from "tui";
-import { parseCodexBarEntry } from "../src/quotas.ts";
+import {
+  parseAuthSwitcherState,
+  parseCodexBarEntry,
+  readOpenCodeTodayStats,
+} from "../src/quotas.ts";
 import {
   buildSidebarTree,
   createUIModel,
@@ -243,6 +251,92 @@ describe("codexbar parser", () => {
     assert.equal(oc.balance?.label, "Zen balance");
     assert.equal(oc.balance?.amount, 26.61);
   });
+
+  it("parses auth-switcher state with >100% utilization, active sorting, and rate limit info", () => {
+    const now = Date.parse("2026-12-15T13:46:00Z");
+    const parsed = parseAuthSwitcherState(
+      {
+        currentAccount: "fd",
+        usage: {
+          dan: {
+            session5h: { utilization: 1.02, reset: Math.floor((now + 23 * 60_000) / 1000), status: "rejected" },
+            weekly7d: { utilization: 0.73, reset: Math.floor((now + 44 * 3600_000) / 1000), status: "allowed" },
+            weekly7dFable: { utilization: 0, reset: Math.floor((now + 44 * 3600_000) / 1000), status: "normal" },
+            rejected: {
+              utilization: 1,
+              reset: Math.floor((now + 23 * 60_000) / 1000),
+              status: "rejected",
+              prefix: "anthropic-ratelimit-unified-5h",
+            },
+            timestamp: "2026-12-15T13:45:00Z",
+          },
+          fd: {
+            session5h: { utilization: 0.08, reset: Math.floor((now + 273 * 60_000) / 1000), status: "allowed" },
+            weekly7d: { utilization: 0.9, reset: Math.floor((now + 81 * 3600_000) / 1000), status: "allowed_warning" },
+            timestamp: "2026-12-15T13:46:00Z",
+          },
+          js: {
+            session5h: { utilization: 1.1, reset: Math.floor((now + 173 * 60_000) / 1000), status: "rejected" },
+            weekly7d: { utilization: 0.75, reset: Math.floor((now + 57 * 3600_000) / 1000), status: "allowed_warning" },
+            rejected: {
+              utilization: 1,
+              reset: Math.floor((now + 173 * 60_000) / 1000),
+              status: "rejected",
+              prefix: "anthropic-ratelimit-unified-5h",
+            },
+            timestamp: "2026-12-15T13:44:00Z",
+          },
+        },
+      },
+      now,
+    );
+
+    // Active account ("fd") is sorted first
+    assert.deepEqual(
+      parsed.map((p) => p.id),
+      ["claude:fd", "claude:dan", "claude:js"],
+    );
+    assert.equal(parsed[0].active, true);
+    assert.equal(parsed[0].name, "Claude · fd");
+    assert.equal(Math.round(parsed[0].windows[0].used_pct), 8);
+    assert.equal(Math.round(parsed[0].windows[1].used_pct), 90);
+
+    // >100% utilization is preserved (not treated as 1.02% / 1.1%)
+    assert.equal(Math.round(parsed[1].windows[0].used_pct), 102);
+    assert.equal(parsed[1].rate_limited?.window, "5h");
+    assert.equal(parsed[1].windows.length, 3); // 5h, 7d, 7d Fable
+    assert.equal(Math.round(parsed[2].windows[0].used_pct), 110);
+    assert.equal(parsed[2].rate_limited?.window, "5h");
+
+    // Account with reset 5h window (0% and reset=0) still shows 5h=0% while inactive legacy accounts stay hidden
+    const resetParsed = parseAuthSwitcherState(
+      {
+        currentAccount: "fd",
+        usage: {
+          primary: {
+            session5h: { utilization: 0, reset: 0, status: "" },
+            weekly7d: { utilization: 0, reset: 0, status: "" },
+          },
+          dan: {
+            session5h: { utilization: 0, reset: 0, status: "" },
+            weekly7d: { utilization: 0.73, reset: Math.floor((now + 44 * 3600_000) / 1000), status: "allowed" },
+          },
+        },
+      },
+      now,
+    );
+    assert.deepEqual(
+      resetParsed.map((p) => p.id),
+      ["claude:dan"],
+    );
+    assert.deepEqual(
+      resetParsed[0].windows.map((w) => [w.id, Math.round(w.used_pct)]),
+      [
+        ["5h", 0],
+        ["7d", 73],
+      ],
+    );
+  });
 });
 
 describe("tui-sdk sidebar & modal rendering + interaction", () => {
@@ -399,6 +493,109 @@ describe("tui-sdk sidebar & modal rendering + interaction", () => {
     assert.deepEqual(jumped, ["block:2", "block:1"]);
   });
 
+  it("renders readable aligned limits with [ACTIVE], LIMIT badges, and non-truncated Gemini labels", () => {
+    const model = createUIModel("sidebar");
+    model.state = sampleState;
+    model.limits = {
+      version: 1,
+      updated_at: "2026-12-15T13:46:00Z",
+      codexbar_available: true,
+      providers: [
+        sampleLimits.providers[0],
+        {
+          id: "claude:fd",
+          name: "Claude · fd",
+          account: "fd",
+          active: true,
+          source: "auth-switcher",
+          windows: [
+            {
+              id: "5h",
+              label: "5h",
+              used_pct: 8,
+              resets_at: new Date(Date.now() + 270 * 60_000).toISOString(),
+              window_minutes: 300,
+              status: "allowed",
+            },
+            {
+              id: "7d",
+              label: "7d",
+              used_pct: 90,
+              resets_at: new Date(Date.now() + 81 * 3600_000).toISOString(),
+              window_minutes: 10080,
+              status: "allowed_warning",
+            },
+          ],
+          updated_at: "2026-12-15T13:46:00Z",
+        },
+        {
+          id: "claude:dan",
+          name: "Claude · dan",
+          account: "dan",
+          active: false,
+          source: "auth-switcher",
+          rate_limited: { window: "5h", resets_at: new Date(Date.now() + 23 * 60_000).toISOString() },
+          windows: [
+            {
+              id: "5h",
+              label: "5h",
+              used_pct: 102,
+              resets_at: new Date(Date.now() + 23 * 60_000).toISOString(),
+              window_minutes: 300,
+              status: "rejected",
+            },
+            {
+              id: "7d",
+              label: "7d",
+              used_pct: 73,
+              resets_at: new Date(Date.now() + 44 * 3600_000).toISOString(),
+              window_minutes: 10080,
+              status: "allowed",
+            },
+          ],
+          updated_at: "2026-12-15T13:46:00Z",
+        },
+      ],
+    };
+
+    const app = createTestApp({
+      columns: 42,
+      rows: 36,
+      mouse: true,
+      view: (frame) => renderHub(frame, model),
+      keys: (key) =>
+        handleHubKey(key, model, {
+          onJump: () => {},
+          onRefresh: () => {},
+          onQuit: () => {},
+        }),
+    });
+
+    const lines = app.screen();
+    const screenText = lines.join("\n");
+    assert.match(screenText, /Gem 5h/);
+    assert.match(screenText, /Gem 7d/);
+    assert.doesNotMatch(screenText, /Gemini…/);
+    assert.match(screenText, /Claude · fd \[ACTIVE\]/);
+    assert.match(screenText, /Claude · dan\s+LIMIT 5h/);
+    assert.match(screenText, /102%/);
+
+    // At least 2 blank lines separate consecutive provider/account blocks
+    const fdIdx = lines.findIndex((line) => line.includes("Claude · fd [ACTIVE]"));
+    const danIdx = lines.findIndex((line) => line.includes("Claude · dan"));
+    assert.ok(fdIdx >= 0 && danIdx > fdIdx);
+    const between = lines.slice(fdIdx + 1, danIdx);
+    assert.equal(between[between.length - 1].trim(), "");
+    assert.equal(between[between.length - 2].trim(), "");
+
+    // Every quota bar percentage aligns in the exact same column
+    const pctCols = lines
+      .filter((line) => /[█░]{6,}\s+\d+%/.test(line))
+      .map((line) => line.indexOf("%"));
+    assert.ok(pctCols.length >= 6, `expected >= 6 quota rows, got ${pctCols.length}`);
+    assert.equal(new Set(pctCols).size, 1, `expected aligned % column, got ${JSON.stringify(pctCols)}`);
+  });
+
   it("renders modal with fuzzy filtering, Tab limits view, and Esc exit", () => {
     const model = createUIModel("modal");
     model.state = sampleState;
@@ -440,5 +637,83 @@ describe("tui-sdk sidebar & modal rendering + interaction", () => {
     assert.equal(quitCount, 0);
     app.press("escape");
     assert.equal(quitCount, 1);
+  });
+
+  it("reads OpenCode today stats directly from SQLite without spawning CLI", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rex-oc-stats-"));
+    const dbPath = join(dir, "opencode.db");
+    try {
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE session_v2 (
+          id TEXT PRIMARY KEY,
+          parent_id TEXT
+        );
+        CREATE TABLE session_message (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          type TEXT NOT NULL,
+          time_created INTEGER NOT NULL,
+          data TEXT NOT NULL
+        );
+      `);
+
+      const now = new Date(2026, 11, 15, 14, 0, 0);
+      const todayMs = new Date(2026, 11, 15, 9, 30, 0).getTime();
+      const yesterdayMs = new Date(2026, 11, 14, 23, 59, 0).getTime();
+
+      db.prepare("INSERT INTO session_v2 (id, parent_id) VALUES (?, ?)").run("ses_root", null);
+      db.prepare("INSERT INTO session_v2 (id, parent_id) VALUES (?, ?)").run("ses_child", "ses_root");
+      db.prepare("INSERT INTO session_v2 (id, parent_id) VALUES (?, ?)").run("ses_old", null);
+
+      const insertMsg = db.prepare(
+        "INSERT INTO session_message (id, session_id, type, time_created, data) VALUES (?, ?, ?, ?, ?)",
+      );
+      // Today root assistant message
+      insertMsg.run(
+        "m1",
+        "ses_root",
+        "assistant",
+        todayMs,
+        JSON.stringify({ cost: 1.25, tokens: { input: 100, output: 50, reasoning: 10, cache: { write: 400 } } }),
+      );
+      // Today subagent assistant message (included in tokens/cost, not top-level session count)
+      insertMsg.run(
+        "m2",
+        "ses_child",
+        "assistant",
+        todayMs + 1000,
+        JSON.stringify({ cost: 0.5, tokens: { input: 200, output: 30, reasoning: 5, cache: { write: 100 } } }),
+      );
+      // Today non-assistant message (ignored)
+      insertMsg.run(
+        "m3",
+        "ses_root",
+        "user",
+        todayMs + 2000,
+        JSON.stringify({ cost: 99, tokens: { input: 9999 } }),
+      );
+      // Yesterday assistant message (ignored)
+      insertMsg.run(
+        "m4",
+        "ses_old",
+        "assistant",
+        yesterdayMs,
+        JSON.stringify({ cost: 10, tokens: { input: 5000, output: 1000 } }),
+      );
+      db.close();
+
+      const stats = readOpenCodeTodayStats(dbPath, now);
+      assert.deepEqual(stats, {
+        in_tokens: 800,
+        out_tokens: 95,
+        cost_usd: 1.75,
+        sessions: 1,
+      });
+
+      assert.equal(readOpenCodeTodayStats(join(dir, "missing.db"), now), null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

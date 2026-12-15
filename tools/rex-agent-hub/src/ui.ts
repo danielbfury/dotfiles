@@ -151,8 +151,16 @@ function parseLimits(raw: unknown): LimitsState | null {
         resets_at: asOptStr(w.resets_at),
         window_minutes: asOptNum(w.window_minutes),
         pace_summary: asOptStr(w.pace_summary),
+        status: asOptStr(w.status),
       });
     }
+    const rawRateLimited = asRecord(p.rate_limited);
+    const rate_limited = rawRateLimited
+      ? {
+          window: asStr(rawRateLimited.window, "limit"),
+          resets_at: asOptStr(rawRateLimited.resets_at),
+        }
+      : null;
     const rawBal = asRecord(p.balance);
     const balance: ProviderBalance | null = rawBal
       ? {
@@ -174,9 +182,11 @@ function parseLimits(raw: unknown): LimitsState | null {
       id: asStr(p.id),
       name: asStr(p.name, asStr(p.id)),
       account: asOptStr(p.account),
+      active: p.active === true,
       plan: asOptStr(p.plan),
       source: asStr(p.source),
       windows,
+      rate_limited,
       balance,
       today,
       week_cost_usd: asOptNum(p.week_cost_usd),

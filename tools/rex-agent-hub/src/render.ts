@@ -1,7 +1,6 @@
 import {
   type Color,
   drawBox,
-  drawMeter,
   findMatch,
   type Frame,
   inset,
@@ -34,6 +33,8 @@ export interface UIModel {
   rowRects: Array<{ row: AgentRow; yStart: number; yEnd: number }>;
   headerRects: Array<{ tabKey: string; y: number }>;
   tabRects: Array<{ tab: ModalTab; xStart: number; xEnd: number; y: number }>;
+  limitsSepY: number | null;
+  limitsRect: Rect | null;
 }
 
 export interface UIActions {
@@ -60,6 +61,8 @@ export function createUIModel(mode: UIMode, waitingOnly = false): UIModel {
     rowRects: [],
     headerRects: [],
     tabRects: [],
+    limitsSepY: null,
+    limitsRect: null,
   };
 }
 
@@ -97,7 +100,11 @@ const STYLE_BORDER = { fg: "#30363d" } as const;
 const STYLE_TAB_ACTIVE = { fg: "#121212", bg: "#79b8ff", bold: true } as const;
 const STYLE_TAB_IDLE = { fg: "#8b949e" } as const;
 
-export function formatCountdown(resetsAt: string | null | undefined, nowMs = Date.now()): string {
+export function formatCountdown(
+  resetsAt: string | null | undefined,
+  nowMs = Date.now(),
+  spaced = false,
+): string {
   if (!resetsAt) return "";
   const target = Date.parse(resetsAt);
   if (!Number.isFinite(target)) return "";
@@ -106,11 +113,17 @@ export function formatCountdown(resetsAt: string | null | undefined, nowMs = Dat
   if (diffSec >= 86400) {
     const d = Math.floor(diffSec / 86400);
     const h = Math.floor((diffSec % 86400) / 3600);
+    if (spaced) {
+      return h > 0 && d < 7 ? `${d}d ${h}h` : `${d}d`;
+    }
     return h > 0 && d < 3 ? `${d}d${h}h` : `${d}d`;
   }
   if (diffSec >= 3600) {
     const h = Math.floor(diffSec / 3600);
     const m = Math.floor((diffSec % 3600) / 60);
+    if (spaced) {
+      return m > 0 && h < 24 ? `${h}h ${m}m` : `${h}h`;
+    }
     return m > 0 && h < 5 ? `${h}h${m}m` : `${h}h`;
   }
   return `${Math.max(1, Math.floor(diffSec / 60))}m`;
@@ -156,15 +169,24 @@ function clampCursor(model: UIModel, count: number): void {
   }
 }
 
-function drawSeparator(frame: Frame, x: number, y: number, width: number, label = ""): void {
+function drawSeparator(
+  frame: Frame,
+  x: number,
+  y: number,
+  width: number,
+  label = "",
+  rightLabel = "",
+): void {
   if (width <= 0) return;
-  if (!label) {
+  if (!label && !rightLabel) {
     text(frame, x, y, "─".repeat(width), STYLE_BORDER);
     return;
   }
-  const head = `── ${label} `;
-  const rest = Math.max(0, width - head.length);
-  text(frame, x, y, truncate(head + "─".repeat(rest), width), STYLE_MUTED);
+  const head = label ? `── ${label} ` : "";
+  const tail = rightLabel ? ` ${rightLabel} ─` : "";
+  const middleLen = Math.max(0, width - head.length - tail.length);
+  const full = head + "─".repeat(middleLen) + tail;
+  text(frame, x, y, truncate(full, width), STYLE_MUTED);
 }
 
 function formatGitCompact(row: AgentRow): string {
@@ -196,15 +218,69 @@ function detailLineFor(row: AgentRow): { text: string; isWaiting: boolean } {
 function primaryProvidersForSidebar(limits: LimitsState | null, expanded: boolean): ProviderLimit[] {
   const all = limits?.providers ?? [];
   if (expanded) return all;
-  return all.filter((p) => !p.id.startsWith("claude:") && !p.error);
+  const hasAuthSwitcher = all.some((p) => p.id.startsWith("claude:"));
+  return all.filter((p) => {
+    if (p.error) return false;
+    if (hasAuthSwitcher && p.id === "claude") return false;
+    return true;
+  });
+}
+
+function isScopedSubWindow(win: QuotaWindow): boolean {
+  const low = `${win.id} ${win.label}`.toLowerCase();
+  return low.includes("fable") || low.includes("sonnet") || low.includes("opus");
 }
 
 function compactWindowRows(provider: ProviderLimit, expanded: boolean): QuotaWindow[] {
   if (expanded) return provider.windows;
   if (provider.id === "antigravity") {
-    return provider.windows.filter((w) => w.used_pct > 0 || w.label.includes("Gemini")).slice(0, 3);
+    return provider.windows.filter((w) => w.used_pct > 0 || w.label.includes("Gemini")).slice(0, 4);
   }
-  return provider.windows.slice(0, 3);
+  const filtered = provider.windows.filter((w) => !isScopedSubWindow(w) || w.used_pct > 0);
+  return (filtered.length > 0 ? filtered : provider.windows).slice(0, 4);
+}
+
+function formatWindowLabel(win: QuotaWindow, compact: boolean): string {
+  const raw = win.label.trim();
+  const low = raw.toLowerCase();
+  if (compact) {
+    if (low === "gemini 5h") return "Gem 5h";
+    if (low === "gemini 7d") return "Gem 7d";
+    if (low.includes("fable")) return "Fable";
+    if (low.includes("sonnet")) return "Sonnet";
+    if (low === "5h session") return "5h";
+    if (low === "7d weekly") return "7d";
+    if (low === "30d monthly") return "30d";
+    return raw;
+  }
+  if (low === "5h") return "5h session";
+  if (low === "7d") return "7d weekly";
+  if (low === "30d") return "30d monthly";
+  if (low === "fable only" || low === "7d fable") return "7d fable";
+  if (low === "7d sonnet") return "7d sonnet";
+  return raw;
+}
+
+function drawBlockBar(
+  frame: Frame,
+  x: number,
+  y: number,
+  width: number,
+  usedPct: number,
+  rejected: boolean,
+): void {
+  if (width <= 0) return;
+  const clamped = Math.max(0, Math.min(100, usedPct));
+  let filled = Math.round((clamped / 100) * width);
+  if (usedPct > 0 && filled === 0) filled = 1;
+  const empty = Math.max(0, width - filled);
+  const fg: Color = rejected || usedPct >= 100 ? "#ff6166" : meterColor(usedPct);
+  if (filled > 0) {
+    text(frame, x, y, "█".repeat(filled), { fg });
+  }
+  if (empty > 0) {
+    text(frame, x + filled, y, "░".repeat(empty), { fg: "#30363d" });
+  }
 }
 
 function drawQuotaRow(
@@ -216,56 +292,93 @@ function drawQuotaRow(
   nowMs: number,
   compact: boolean,
 ): void {
-  const labelW = compact ? 7 : 12;
-  const pctStr = `${Math.round(win.used_pct).toString().padStart(3, " ")}%`;
-  const cd = formatCountdown(win.resets_at, nowMs);
-  const cdStr = cd ? ` ${cd.padStart(compact ? 4 : 5, " ")}` : "";
-  const rightLen = pctStr.length + cdStr.length;
-  const barW = Math.max(4, width - labelW - rightLen - 2);
+  const rejected = win.status === "rejected" || win.used_pct >= 100;
+  const pctStyle =
+    rejected || win.used_pct >= 80
+      ? { fg: "#ff6166" as Color, bold: true }
+      : win.used_pct <= 0
+        ? STYLE_MUTED
+        : { fg: meterColor(win.used_pct) };
 
-  const lbl = truncate(win.label, labelW).padEnd(labelW, " ");
+  const displayLabel = formatWindowLabel(win, compact);
+
+  if (!compact && width >= 58) {
+    // Wide ocauth-style layout: fixed 30-block bar, decimal pct, "resets in ..."
+    const labelW = 12;
+    const barW = width >= 68 ? 30 : Math.max(14, width - 38);
+    const pctStr = `${win.used_pct.toFixed(1).padStart(5, " ")}%`;
+    const cd = formatCountdown(win.resets_at, nowMs, true);
+    const lbl = truncate(displayLabel, labelW).padEnd(labelW, " ");
+
+    text(frame, x, y, lbl, STYLE_DETAIL);
+    const barX = x + labelW + 1;
+    drawBlockBar(frame, barX, y, barW, win.used_pct, rejected);
+
+    const pctX = barX + barW + 1;
+    text(frame, pctX, y, pctStr, pctStyle);
+
+    if (cd) {
+      const cdX = pctX + pctStr.length + 2;
+      const cdAvail = x + width - cdX;
+      if (cdAvail > 0) {
+        text(frame, cdX, y, truncate(`resets in ${cd}`, cdAvail), STYLE_MUTED);
+      }
+    }
+    return;
+  }
+
+  // Sidebar layout: strictly fixed bar width & aligned columns across every row
+  const comfortable = width >= 36;
+  const labelW = comfortable ? 7 : 6;
+  const pctW = 4; // e.g. "  8%", " 90%", "102%"
+  const cdGap = comfortable ? 2 : 1;
+  const cdW = comfortable ? 6 : 5; // "4h 33m" / "4h33m"
+  const barW = Math.min(24, Math.max(6, width - labelW - 1 - 1 - pctW - cdGap - cdW));
+
+  const lbl = truncate(displayLabel, labelW).padEnd(labelW, " ");
   text(frame, x, y, lbl, STYLE_DETAIL);
 
   const barX = x + labelW + 1;
-  if (barW >= 4) {
-    drawMeter(
-      frame,
-      { x: barX, y, columns: barW, rows: 1 },
-      win.used_pct / 100,
-      { style: { fg: meterColor(win.used_pct) }, track: { fg: "#30363d" } },
-    );
-  }
+  drawBlockBar(frame, barX, y, barW, win.used_pct, rejected);
 
-  const rightX = barX + barW + 1;
-  text(frame, rightX, y, pctStr, { fg: meterColor(win.used_pct), bold: win.used_pct >= 80 });
-  if (cdStr) {
-    text(frame, rightX + pctStr.length, y, cdStr, STYLE_MUTED);
+  const pctStr = `${Math.round(win.used_pct).toString().padStart(3, " ")}%`;
+  const pctX = barX + barW + 1;
+  text(frame, pctX, y, pctStr, pctStyle);
+
+  const cd = formatCountdown(win.resets_at, nowMs, comfortable);
+  if (cd) {
+    const cdX = pctX + pctStr.length + cdGap;
+    const cdAvail = x + width - cdX;
+    if (cdAvail > 0) {
+      text(frame, cdX, y, truncate(cd, cdAvail), STYLE_MUTED);
+    }
   }
 }
 
-function renderLimitsBlock(
-  frame: Frame,
-  rect: Rect,
+type LimitsLineItem =
+  | { kind: "header"; provider: ProviderLimit }
+  | { kind: "window"; win: QuotaWindow }
+  | { kind: "ratelimit"; text: string }
+  | { kind: "pace"; text: string; warn: boolean }
+  | { kind: "meta"; text: string }
+  | { kind: "error"; text: string }
+  | { kind: "gap" };
+
+function buildLimitsLines(
   limits: LimitsState | null,
   expanded: boolean,
-  scroll: number,
   compact: boolean,
-): void {
-  if (rect.rows <= 0 || rect.columns <= 4) return;
+  nowMs: number,
+): LimitsLineItem[] {
   const providers = primaryProvidersForSidebar(limits, expanded);
-  const nowMs = Date.now();
+  const lines: LimitsLineItem[] = [];
 
-  type LineItem =
-    | { kind: "header"; provider: ProviderLimit }
-    | { kind: "window"; win: QuotaWindow }
-    | { kind: "pace"; text: string; warn: boolean }
-    | { kind: "meta"; text: string }
-    | { kind: "error"; text: string }
-    | { kind: "gap" };
-
-  const lines: LineItem[] = [];
-
-  for (const p of providers) {
+  for (let pi = 0; pi < providers.length; pi++) {
+    const p = providers[pi];
+    if (pi > 0) {
+      lines.push({ kind: "gap" });
+      lines.push({ kind: "gap" });
+    }
     lines.push({ kind: "header", provider: p });
     if (p.error) {
       lines.push({ kind: "error", text: p.error });
@@ -280,25 +393,50 @@ function renderLimitsBlock(
           });
         }
       }
+      if (p.rate_limited && (!compact || expanded)) {
+        const cd = formatCountdown(p.rate_limited.resets_at, nowMs, true);
+        const msg = cd
+          ? `Rate limited (${p.rate_limited.window}) — resets in ${cd}`
+          : `Rate limited (${p.rate_limited.window})`;
+        lines.push({ kind: "ratelimit", text: msg });
+      }
       if (p.today && (p.today.cost_usd != null || p.today.in_tokens > 0 || p.today.out_tokens > 0)) {
         const parts: string[] = [];
         if (p.today.cost_usd != null) parts.push(`today ${formatMoney(p.today.cost_usd)}`);
         if (p.today.in_tokens > 0 || p.today.out_tokens > 0) {
-          parts.push(`in ${formatTokens(p.today.in_tokens)} out ${formatTokens(p.today.out_tokens)}`);
+          parts.push(`${formatTokens(p.today.in_tokens)} in / ${formatTokens(p.today.out_tokens)} out`);
         }
         lines.push({ kind: "meta", text: parts.join(" · ") });
       }
     }
-    if (!compact) lines.push({ kind: "gap" });
   }
+
+  return lines;
+}
+
+function renderLimitsBlock(
+  frame: Frame,
+  rect: Rect,
+  limits: LimitsState | null,
+  expanded: boolean,
+  scroll: number,
+  compact: boolean,
+  precomputedLines?: LimitsLineItem[],
+): { totalLines: number; offset: number; visibleRows: number } {
+  if (rect.rows <= 0 || rect.columns <= 4) {
+    return { totalLines: 0, offset: 0, visibleRows: 0 };
+  }
+  const nowMs = Date.now();
+  const lines = precomputedLines ?? buildLimitsLines(limits, expanded, compact, nowMs);
 
   if (lines.length === 0) {
     text(frame, rect.x, rect.y, limits ? "No quota data yet" : "Loading quotas…", STYLE_MUTED);
-    return;
+    return { totalLines: 0, offset: 0, visibleRows: 0 };
   }
 
   const maxScroll = Math.max(0, lines.length - rect.rows);
   const offset = Math.max(0, Math.min(scroll, maxScroll));
+  const rowIndent = compact && rect.columns < 36 ? 1 : 2;
 
   for (let i = 0; i < rect.rows; i++) {
     const item = lines[offset + i];
@@ -315,34 +453,59 @@ function renderLimitsBlock(
         fg: "#f0f6fc",
       };
       let cx = text(frame, rect.x, y, `${badge.glyph} `, { fg: badge.fg, bold: true });
+
+      // Right-aligned badge (rate limit or balance)
+      let rightText = "";
+      let rightStyle: { fg: Color; bold?: boolean } = { fg: "#56d4dd", bold: true };
+      if (p.rate_limited) {
+        rightText = `LIMIT ${p.rate_limited.window}`;
+        rightStyle = { fg: "#ff6166", bold: true };
+      } else if (p.balance) {
+        let lbl = p.balance.label.replace(/ balance/i, "");
+        if (compact) lbl = lbl.replace(/Extra usage/i, "Extra");
+        rightText = `${lbl} ${formatMoney(p.balance.amount, p.balance.currency)}`;
+      }
+
+      const activeTag = p.active ? " [ACTIVE]" : "";
+      const rightReserve = rightText ? rightText.length + 1 : 0;
+      const titleBudget = Math.max(4, rect.x + rect.columns - cx - rightReserve - activeTag.length);
       const titleText = !compact && p.plan ? `${p.name} (${p.plan})` : p.name;
-      cx = text(frame, cx, y, truncate(titleText, Math.max(4, rect.columns - 14)), STYLE_HEADER);
-      if (p.balance) {
-        const balStr = `${p.balance.label.replace(/ balance/i, "")} ${formatMoney(p.balance.amount, p.balance.currency)}`;
-        const rightX = Math.max(cx + 1, rect.x + rect.columns - balStr.length);
+      cx = text(frame, cx, y, truncate(titleText, titleBudget), STYLE_HEADER);
+
+      if (activeTag && cx + activeTag.length <= rect.x + rect.columns - rightReserve) {
+        cx = text(frame, cx, y, activeTag, { fg: "#62c073", bold: true });
+      }
+
+      if (rightText) {
+        const rightX = Math.max(cx + 1, rect.x + rect.columns - rightText.length);
         if (rightX < rect.x + rect.columns) {
-          text(frame, rightX, y, truncate(balStr, rect.x + rect.columns - rightX), {
-            fg: "#56d4dd",
-            bold: true,
-          });
+          text(frame, rightX, y, truncate(rightText, rect.x + rect.columns - rightX), rightStyle);
         }
       }
     } else if (item.kind === "window") {
-      drawQuotaRow(frame, rect.x + 1, y, rect.columns - 1, item.win, nowMs, compact);
+      drawQuotaRow(frame, rect.x + rowIndent, y, rect.columns - rowIndent, item.win, nowMs, compact);
+    } else if (item.kind === "ratelimit") {
+      text(frame, rect.x + rowIndent, y, truncate(`! ${item.text}`, rect.columns - rowIndent), {
+        fg: "#ff6166",
+      });
     } else if (item.kind === "pace") {
       text(
         frame,
-        rect.x + 2,
+        rect.x + rowIndent + 1,
         y,
-        truncate(item.text, rect.columns - 2),
+        truncate(item.text, rect.columns - rowIndent - 1),
         item.warn ? STYLE_WAITING_TEXT : STYLE_MUTED,
       );
     } else if (item.kind === "meta") {
-      text(frame, rect.x + 2, y, truncate(item.text, rect.columns - 2), STYLE_MUTED);
+      text(frame, rect.x + rowIndent, y, truncate(item.text, rect.columns - rowIndent), STYLE_MUTED);
     } else if (item.kind === "error") {
-      text(frame, rect.x + 2, y, truncate(`! ${item.text}`, rect.columns - 2), { fg: "#ff6166" });
+      text(frame, rect.x + rowIndent, y, truncate(`! ${item.text}`, rect.columns - rowIndent), {
+        fg: "#ff6166",
+      });
     }
   }
+
+  return { totalLines: lines.length, offset, visibleRows: Math.min(rect.rows, lines.length - offset) };
 }
 
 export function tabKeyFor(row: AgentRow): string {
@@ -581,21 +744,42 @@ function renderSidebarView(frame: Frame, model: UIModel): void {
   model.rowRects = [];
   model.headerRects = [];
   model.tabRects = [];
+  model.limitsSepY = null;
+  model.limitsRect = null;
 
   const area = inset(frame.rect, [0, 1]);
   const allAgents = model.state?.agents ?? [];
   const tree = buildSidebarTree(allAgents, model.collapsedTabs);
   clampCursor(model, tree.visibleAgents.length);
 
-  const limitsRows = model.expandedLimits
-    ? Math.max(10, Math.floor(area.rows * 0.55))
-    : Math.min(13, Math.max(6, Math.floor(area.rows * 0.42)));
+  const nowMs = Date.now();
+  const limitsLines = buildLimitsLines(model.limits, model.expandedLimits, true, nowMs);
+  const bodyRows = Math.max(6, area.rows - 4);
+  const agentsNeeded = Math.max(3, tree.lines.length);
+  const limitsNeeded = Math.max(3, limitsLines.length);
+
+  let limitsRows: number;
+  if (model.expandedLimits) {
+    const minAgents = Math.min(agentsNeeded, Math.max(4, Math.floor(bodyRows * 0.35)));
+    const target = Math.max(10, Math.floor(bodyRows * 0.62));
+    limitsRows = Math.min(Math.max(target, bodyRows - minAgents), bodyRows - minAgents);
+    limitsRows = Math.min(limitsNeeded, limitsRows);
+    limitsRows = Math.max(6, Math.min(limitsRows, bodyRows - 3));
+  } else {
+    const baseLimits = Math.min(limitsNeeded, Math.max(6, Math.floor(bodyRows * 0.44)));
+    const spareForLimits = Math.max(0, bodyRows - (agentsNeeded + 1));
+    limitsRows = Math.min(limitsNeeded, Math.max(baseLimits, spareForLimits));
+    const maxLimits = Math.max(6, bodyRows - Math.min(agentsNeeded, Math.max(4, Math.floor(bodyRows * 0.45))));
+    limitsRows = Math.max(3, Math.min(limitsRows, maxLimits));
+  }
 
   const [headerRect, listRect, sepRect, limitsRect, footerRect] = split(
     area,
     "rows",
     [2, -1, 1, limitsRows, 1],
   );
+  model.limitsSepY = sepRect.y;
+  model.limitsRect = limitsRect;
 
   // Header
   const waitingCount = allAgents.filter((a) => a.state === "blocked").length;
@@ -717,14 +901,28 @@ function renderSidebarView(frame: Frame, model: UIModel): void {
   }
 
   // Limits Divider + Section
+  const rendered = renderLimitsBlock(
+    frame,
+    limitsRect,
+    model.limits,
+    model.expandedLimits,
+    model.limitsScroll,
+    true,
+    limitsLines,
+  );
+  model.limitsScroll = rendered.offset;
+  const scrollHint =
+    rendered.totalLines > limitsRect.rows
+      ? `${rendered.offset + 1}-${rendered.offset + rendered.visibleRows}/${rendered.totalLines} ↕`
+      : "";
   drawSeparator(
     frame,
     sepRect.x,
     sepRect.y,
     sepRect.columns,
     model.expandedLimits ? "limits (all)" : "limits",
+    scrollHint,
   );
-  renderLimitsBlock(frame, limitsRect, model.limits, model.expandedLimits, model.limitsScroll, true);
 
   // Footer
   const hint = "1-9 jump · c fold · l limits · q";
@@ -734,6 +932,8 @@ function renderSidebarView(frame: Frame, model: UIModel): void {
 function renderModalView(frame: Frame, model: UIModel): void {
   model.rowRects = [];
   model.tabRects = [];
+  model.limitsSepY = null;
+  model.limitsRect = null;
 
   const inner = drawBox(frame.cells, frame.rect, {
     border: "rounded",
@@ -861,7 +1061,8 @@ function renderModalView(frame: Frame, model: UIModel): void {
     drawSeparator(frame, miniLimitsSep.x, miniLimitsSep.y, miniLimitsSep.columns, "quotas (Tab for full)");
     renderLimitsBlock(frame, miniLimitsRect, model.limits, false, 0, false);
   } else {
-    renderLimitsBlock(frame, bodyRect, model.limits, true, model.limitsScroll, false);
+    const rendered = renderLimitsBlock(frame, bodyRect, model.limits, true, model.limitsScroll, false);
+    model.limitsScroll = rendered.offset;
   }
 
   // Footer
@@ -884,8 +1085,10 @@ export function handleHubKey(key: Key, model: UIModel, actions: UIActions): bool
   // Mouse handling
   if (key.name === "mouse" && key.mouse) {
     const m = key.mouse;
+    const overLimits =
+      model.mode === "sidebar" && model.limitsRect !== null && m.y >= model.limitsRect.y;
     if (m.action === "scroll-up") {
-      if (model.tab === "limits" || (model.mode === "sidebar" && model.expandedLimits)) {
+      if (model.tab === "limits" || overLimits) {
         model.limitsScroll = Math.max(0, model.limitsScroll - 2);
       } else {
         model.cursor = Math.max(0, model.cursor - 1);
@@ -893,7 +1096,7 @@ export function handleHubKey(key: Key, model: UIModel, actions: UIActions): bool
       return true;
     }
     if (m.action === "scroll-down") {
-      if (model.tab === "limits" || (model.mode === "sidebar" && model.expandedLimits)) {
+      if (model.tab === "limits" || overLimits) {
         model.limitsScroll += 2;
       } else {
         const rows = activeAgents(model);
@@ -902,6 +1105,11 @@ export function handleHubKey(key: Key, model: UIModel, actions: UIActions): bool
       return true;
     }
     if (m.action === "press" && m.button === "left") {
+      if (model.mode === "sidebar" && model.limitsSepY !== null && m.y === model.limitsSepY) {
+        model.expandedLimits = !model.expandedLimits;
+        model.limitsScroll = 0;
+        return true;
+      }
       for (const hr of model.headerRects) {
         if (m.y === hr.y) {
           if (model.collapsedTabs.has(hr.tabKey)) {
@@ -1014,6 +1222,14 @@ export function handleHubKey(key: Key, model: UIModel, actions: UIActions): bool
       model.limitsScroll = 0;
       return true;
     }
+    if (key.text === "[" && model.mode === "sidebar") {
+      model.limitsScroll = Math.max(0, model.limitsScroll - 3);
+      return true;
+    }
+    if (key.text === "]" && model.mode === "sidebar") {
+      model.limitsScroll += 3;
+      return true;
+    }
     if (key.text === "c" && model.mode === "sidebar") {
       const visible = activeAgents(model);
       const current = visible[model.cursor];
@@ -1033,6 +1249,17 @@ export function handleHubKey(key: Key, model: UIModel, actions: UIActions): bool
     if (key.text === "w" && model.mode === "modal") {
       model.waitingOnly = !model.waitingOnly;
       model.cursor = 0;
+      return true;
+    }
+  }
+
+  if (model.mode === "sidebar") {
+    if (key.name === "pageup") {
+      model.limitsScroll = Math.max(0, model.limitsScroll - 5);
+      return true;
+    }
+    if (key.name === "pagedown") {
+      model.limitsScroll += 5;
       return true;
     }
   }

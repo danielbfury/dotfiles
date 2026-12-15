@@ -67,6 +67,21 @@ export function findOpenCodeBin(): string | null {
   return found || null;
 }
 
+export function findCodexBin(): string | null {
+  const found = firstExisting(
+    [
+      process.env.CODEX_BIN,
+      "/opt/homebrew/bin/codex",
+      "/usr/local/bin/codex",
+      join(HOME, ".local/bin/codex"),
+      join(HOME, ".bun/bin/codex"),
+      "/Applications/Codex.app",
+    ],
+    "",
+  );
+  return found || null;
+}
+
 export function findGitBin(): string {
   return firstExisting(["/opt/homebrew/bin/git", "/usr/bin/git", "/usr/local/bin/git"], "git");
 }
