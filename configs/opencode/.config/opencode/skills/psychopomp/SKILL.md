@@ -25,7 +25,7 @@ The engine's own skills, docs and example scenes are the API reference.
 
 - Upstream `kitlangton/psychopomp`, branch `main`. This skill was checked
   against `a32d347` (2026-11-02). This machine's clone is
-  `~/projects/psychopomp`. Its `main` tracks `origin/main` (the `grenaad`
+  `~/projects/psychopomp`. Its `main` tracks `origin/main` (the `danielbfury`
   fork), which matched `upstream/main` at `a32d347`. After
   `git fetch upstream`, check that `git rev-parse main upstream/main` prints
   the same commit twice.
@@ -39,7 +39,7 @@ The engine's own skills, docs and example scenes are the API reference.
   `crates/psychopomp-render/src/plan_runtime.rs` (`*_USAGE`, `usage()`) and
   `crates/psychopomp-render/src/plan_runtime/verify.rs` (`USAGE`).
 
-> **Workspaces pinned to the `grenaad/psychopomp` fork** (branch
+> **Workspaces pinned to the `danielbfury/psychopomp` fork** (branch
 > `performance`) use APIs that upstream `main` doesn't have: language
 > editions, `Media::open_variant` with per-variant locks, and a `verify.json`
 > `env` key. Don't repin one silently, and don't install an upstream renderer
@@ -183,7 +183,7 @@ The code enforces these. Check them again when your commit moves.
 ## Where things are (this machine)
 
 - Engine: `~/projects/psychopomp`, with remotes `upstream`
-  (`kitlangton/psychopomp`) and `origin` (the `grenaad` fork). Build against
+  (`kitlangton/psychopomp`) and `origin` (the `danielbfury` fork). Build against
   upstream `main`, not the fork's branches.
 - House voice (an example, not a default):
   [voice-and-credits.md](references/voice-and-credits.md#house-voice).
