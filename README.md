@@ -40,7 +40,7 @@ make unstow
 
 ### Available Configs
 
-`agents`, `antigravity`, `cosmic`, `ghostty`, `idea`, `lazygit`, `nerdfonts`, `nvim`, `omniwm`, `opencode`, `raycast`, `rex`, `scripts`, `tiling`, `tmux`, `vscode`, `yazi`, `zsh`
+`agents`, `antigravity`, `cargo`, `cosmic`, `ghostty`, `herdr`, `idea`, `lazygit`, `mcp`, `nerdfonts`, `nvim`, `omniwm`, `opencode`, `raycast`, `rex`, `scripts`, `tmux`, `tuicr`, `vscode`, `vscode_mac`, `yazi`, `zsh`
 
 ## Ansible
 
