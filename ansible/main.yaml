@@ -20,6 +20,10 @@
 
     - include_tasks: tasks/env.yaml
     - include_tasks: tasks/ssh.yaml
+      tags:
+        - ssh
+        - install
+        - dotfiles
     - include_tasks: tasks/git.yaml
     - include_tasks: tasks/tmux.yaml
 
@@ -74,16 +78,45 @@
         - rex
 
     - name: Stow all config files
-      shell: |
-        if [ -f "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ] && [ ! -L "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ] && [ ! -s "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json" ]; then
-          rm -f "{{ lookup('env', 'HOME') }}/.gemini/config/mcp_config.json"
-        fi
-        cd ../configs/
-        stow -t "{{ lookup('env', 'HOME') }}" */
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          HOME_DIR="{{ lookup('env', 'HOME') }}"
+          CONFIGS_DIR="$(cd "{{ playbook_dir }}/../configs" && pwd -P)"
+          BACKUP_SUFFIX=".bak.$(date +%Y%m%d%H%M%S)"
+
+          # If ~/.config/nvim is an unstowed directory (e.g. stock LazyVim starter),
+          # back up the entire directory so leftover files do not mix with dotfiles nvim.
+          if [ -d "$HOME_DIR/.config/nvim" ] && [ ! -L "$HOME_DIR/.config/nvim" ] && [ -f "$HOME_DIR/.config/nvim/init.lua" ] && [ ! -L "$HOME_DIR/.config/nvim/init.lua" ]; then
+            mv "$HOME_DIR/.config/nvim" "$HOME_DIR/.config/nvim${BACKUP_SUFFIX}"
+          fi
+
+          cd "$CONFIGS_DIR"
+
+          # Back up conflicting regular files in $HOME before stowing (remove empty placeholders).
+          for pkg in */; do
+            pkg="${pkg%/}"
+            while IFS= read -r -d '' rel; do
+              rel="${rel#./}"
+              target="$HOME_DIR/$rel"
+              if [ -f "$target" ] && [ ! -L "$target" ]; then
+                target_dir="$(cd "$(dirname "$target")" && pwd -P)"
+                case "$target_dir" in
+                  "$CONFIGS_DIR"|"$CONFIGS_DIR"/*) continue ;;
+                esac
+                if [ ! -s "$target" ]; then
+                  rm -f "$target"
+                else
+                  mv "$target" "${target}${BACKUP_SUFFIX}"
+                fi
+              fi
+            done < <(cd "$pkg" && find . \( -type f -o -type l \) -print0)
+          done
+
+          stow -t "$HOME_DIR" */
+        executable: /bin/bash
       environment:
         PATH: "/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
-      args:
-        executable: /bin/bash
       tags:
         - install
         - dotfiles
