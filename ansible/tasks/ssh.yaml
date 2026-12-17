@@ -30,7 +30,7 @@
 
 - name: Install work ssh private key
   copy:
-    src: ./ssh/id_rsa
+    src: ./ssh/id_rsa_work
     dest: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa_work"
     mode: 0600
   tags:
@@ -40,7 +40,7 @@
 
 - name: Install work ssh public key
   copy:
-    src: ./ssh/id_rsa.pub
+    src: ./ssh/id_rsa_work.pub
     dest: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa_work.pub"
     mode: 0600
   tags:
@@ -53,6 +53,68 @@
     src: ./ssh/config
     dest: "{{ lookup('env', 'HOME') }}/.ssh/config"
     mode: 0600
+  tags:
+    - dotfiles
+    - install
+    - ssh
+
+- name: Authorize SSH public keys for incoming logins
+  ansible.posix.authorized_key:
+    user: "{{ ansible_facts['user_id'] }}"
+    key: "{{ lookup('file', playbook_dir + '/ssh/' + item) }}"
+    state: present
+  loop:
+    - id_rsa.pub
+    - id_rsa_work.pub
+  tags:
+    - dotfiles
+    - install
+    - ssh
+
+- name: Check if sshd_config.d exists
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d
+  register: sshd_config_d
+  when: ansible_facts['system'] == 'Linux'
+  tags:
+    - dotfiles
+    - install
+    - ssh
+
+- name: Disable SSH password authentication
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-disable-passwords.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      PubkeyAuthentication yes
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitEmptyPasswords no
+  become: true
+  register: sshd_password_config
+  when:
+    - ansible_facts['system'] == 'Linux'
+    - sshd_config_d.stat.exists
+  tags:
+    - dotfiles
+    - install
+    - ssh
+
+- name: Validate and reload sshd if running
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      sshd -t
+      if systemctl is-active --quiet sshd; then
+        systemctl reload sshd
+      elif systemctl is-active --quiet ssh; then
+        systemctl reload ssh
+      fi
+    executable: /bin/bash
+  become: true
+  when: sshd_password_config is changed
   tags:
     - dotfiles
     - install

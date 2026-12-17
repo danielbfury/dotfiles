@@ -54,7 +54,7 @@ env:
 	cd ansible && ansible-playbook main.yaml --tags env --ask-vault-pass
 
 ssh: 
-	cd ansible && ansible-playbook main.yaml --tags ssh --ask-vault-pass
+	cd ansible && ansible-playbook main.yaml --tags ssh --ask-become-pass --ask-vault-pass
 
 git: 
 	cd ansible && ansible-playbook main.yaml --tags git --ask-vault-pass
