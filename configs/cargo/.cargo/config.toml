@@ -15,6 +15,10 @@ rustc-wrapper = "sccache"
 # that spawns the server), so it lives here next to the wrapper config
 # instead of in shell rc files.
 SCCACHE_IDLE_TIMEOUT = "0"
+# Shared sccache cache on the internal disk (sccache's macOS default), capped at 20G
+# (also set in ~/.zshenv and launchd for non-cargo starts).
+SCCACHE_DIR = "/Users/ice/Library/Caches/Mozilla.sccache"
+SCCACHE_CACHE_SIZE = "20G"
 
 [profile.dev]
 # Keep file:line in backtraces; drop heavy DWARF variable info.
