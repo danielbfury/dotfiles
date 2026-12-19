@@ -71,6 +71,7 @@
         - .gemini/config
         - .gemini/antigravity-cli
         - .config/rex
+        - .config/hypr
       tags:
         - install
         - dotfiles
