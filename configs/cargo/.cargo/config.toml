@@ -1,37 +1,18 @@
 [build]
-# sccache: content-addressed compile cache.
-# Makes dependency rebuilds after `cargo clean`, branch switches, or
-# flag-churn near-instant. Workspace crates still use cargo's own
-# incremental engine (sccache passes incremental compiles through).
-# Resolved via PATH so this config stays portable across machines
-# (linuxbrew /home/linuxbrew/.linuxbrew/bin vs macOS /opt/homebrew/bin).
+jobs = 2
 rustc-wrapper = "sccache"
 
 [env]
-# Never idle-shutdown the sccache server. The default 10-min idle exit
-# means the next cargo build auto-respawns it under a parallel compile
-# burst, which occasionally races and fails compiles with exit status 254.
-# Cargo sets this for every process it spawns (incl. the sccache client
-# that spawns the server), so it lives here next to the wrapper config
-# instead of in shell rc files.
 SCCACHE_IDLE_TIMEOUT = "0"
-# Shared sccache cache on the internal disk (sccache's macOS default), capped at 20G
-# (also set in ~/.zshenv and launchd for non-cargo starts).
 SCCACHE_DIR = "/Users/ice/Library/Caches/Mozilla.sccache"
 SCCACHE_CACHE_SIZE = "20G"
 
 [profile.dev]
-# Keep file:line in backtraces; drop heavy DWARF variable info.
-# Cuts debug-info bloat by ~80%. Stepping in lldb still works for
-# the current line; variable inspection is reduced.
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-# Dependencies: no debug info at all. You almost never step into
-# tokio/serde/etc. internals. This is the single biggest space saver.
 debug = false
 
 [profile.release]
-# Release builds keep line tables for crash reports, strip everything else.
 debug = "line-tables-only"
 strip = "debuginfo"
