@@ -92,7 +92,7 @@
   "dart.lineLength": 120,
 
   "liveshare.audio.joinCallBehavior": "accept",
-  "workbench.colorTheme": "Dark+",
+  "workbench.colorTheme": "Hackerman",
 
   // Plugin vscode-neovim
   "vscode-neovim.neovimExecutablePaths.darwin": "/opt/homebrew/bin/nvim",
