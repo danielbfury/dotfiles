@@ -4,7 +4,6 @@ rustc-wrapper = "sccache"
 
 [env]
 SCCACHE_IDLE_TIMEOUT = "0"
-SCCACHE_DIR = "/Users/ice/Library/Caches/Mozilla.sccache"
 SCCACHE_CACHE_SIZE = "20G"
 
 [profile.dev]
