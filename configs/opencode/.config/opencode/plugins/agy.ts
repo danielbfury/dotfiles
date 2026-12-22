@@ -68,20 +68,23 @@ const TIER_MODEL = {
   "claude-opus-5-5-hi": "Claude Opus 5.5 (High)",
   "claude-opus-5-5-med": "Claude Opus 5.5 (Medium)",
   "claude-opus-5-5-lo": "Claude Opus 5.5 (Low)",
-  "neon-4-xhigh": "Gemini 4 Neon (XHigh)",
-  "neon-4-hi": "Gemini 4 Neon (High)",
-  "neon-4-med": "Gemini 4 Neon (Medium)",
-  "neon-4-lo": "Gemini 4 Neon (Low)",
-  "carbon-4-hi": "Gemini 4 Carbon (High)",
-  "carbon-4-med": "Gemini 4 Carbon (Medium)",
-  "carbon-4-lo": "Gemini 4 Carbon (Low)",
-  "hydrogen-4-xhigh": "Gemini 4 Hydrogen (XHigh)",
-  "hydrogen-4-hi": "Gemini 4 Hydrogen (High)",
-  "hydrogen-4-med": "Gemini 4 Hydrogen (Medium)",
-  "hydrogen-4-lo": "Gemini 4 Hydrogen (Low)",
+  "neon-4-xhigh": "Gemini Neon (XHigh)",
+  "neon-4-hi": "Gemini Neon (High)",
+  "neon-4-med": "Gemini Neon (Medium)",
+  "neon-4-lo": "Gemini Neon (Low)",
+  "carbon-4-hi": "Gemini Carbon (High)",
+  "carbon-4-med": "Gemini Carbon (Medium)",
+  "carbon-4-lo": "Gemini Carbon (Low)",
+  "helium-xhigh": "Gemini Helium (XHigh)",
+  "helium-hi": "Gemini Helium (High)",
+  "helium-med": "Gemini Helium (Medium)",
+  "helium-lo": "Gemini Helium (Low)",
+  "hydrogen-4-xhigh": "Gemini Hydrogen (XHigh)",
+  "hydrogen-4-hi": "Gemini Hydrogen (High)",
+  "hydrogen-4-med": "Gemini Hydrogen (Medium)",
+  "hydrogen-4-lo": "Gemini Hydrogen (Low)",
   "orchestrator-neon": "Orchestrator (Neon)",
   "orchestrator-carbon": "Orchestrator (Carbon)",
-  "orchestrator-argon": "Orchestrator (Argon)",
 } as const;
 
 type Tier = keyof typeof TIER_MODEL;
@@ -636,7 +639,7 @@ const AGY_COMMAND_TEMPLATE = `Delegate this task to the \`agy\` tool (runs Antig
 $ARGUMENTS
 
 Guidelines:
-- Pick a \`tier\` matching task complexity (default \`${DEFAULT_TIER}\`; \`neon-4-*\`, \`carbon-4-*\`, \`hydrogen-4-*\`, \`claude-sonnet-5-5-*\`, \`claude-opus-5-5-*\`, \`orchestrator-*\`). Or pass an exact display name from \`agy models\` via \`model\`.
+- Pick a \`tier\` matching task complexity (default \`${DEFAULT_TIER}\`; \`neon-4-*\`, \`carbon-4-*\`, \`helium-*\`, \`hydrogen-4-*\`, \`claude-sonnet-5-5-*\`, \`claude-opus-5-5-*\`, \`orchestrator-*\`). Or pass an exact display name from \`agy models\` via \`model\`.
 - Keep \`dir\` inside the workspace root.
 - Use \`sandbox: true\` when terminal access should be restricted. \`yolo: true\` also requires \`AGY_ALLOW_YOLO=1\`.
 - Use \`continue: true\` or \`conversation: "<id>"\` to resume after a \`TIMEOUT\`.
@@ -699,7 +702,7 @@ const AGY_SKILL_ID = "opencode-agy";
 const AGY_SKILL_NAME = "opencode-agy";
 const AGY_SKILL_PATH = "/builtin/opencode-agy/SKILL.md";
 const AGY_SKILL_DESCRIPTION =
-  "Driving the `agy` tool to run the Antigravity CLI (Gemini 4 Neon / Carbon / Hydrogen, Claude 5.5, Orchestrator) as a headless sub-agent. " +
+  "Driving the `agy` tool to run the Antigravity CLI (Gemini Neon / Carbon / Helium / Hydrogen, Claude 5.5, Orchestrator) as a headless sub-agent. " +
   "Use whenever delegating scoped work to agy, choosing a tier, deciding whether a task is worth delegating, resuming after `AGY_ERROR [TIMEOUT]`, analyzing local files, or handling an `AGY_ERROR [CODE]` result.";
 
 const AGY_SKILL_CONTENT = `# opencode-agy
@@ -725,12 +728,13 @@ Nothing \`agy\` produces is verified. Reading, diffing, and testing the result i
 
 | Tier | Model | Use for |
 | --- | --- | --- |
-| \`neon-4-{xhigh,hi,med,lo}\` | Gemini 4 Neon | Default (\`neon-4-hi\`). Frontier reasoning across 4 effort levels. |
-| \`carbon-4-{hi,med,lo}\` | Gemini 4 Carbon | Scoped reasoning across 3 effort levels. |
-| \`hydrogen-4-{xhigh,hi,med,lo}\` | Gemini 4 Hydrogen | Fast agentic workhorse for bulk generation / quick sweeps. |
+| \`neon-4-{xhigh,hi,med,lo}\` | Gemini Neon | Default (\`neon-4-hi\`). Frontier reasoning across 4 effort levels. |
+| \`carbon-4-{hi,med,lo}\` | Gemini Carbon | Scoped reasoning across 3 effort levels. |
+| \`helium-{xhigh,hi,med,lo}\` | Gemini Helium | Fast balanced reasoning across 4 effort levels. |
+| \`hydrogen-4-{xhigh,hi,med,lo}\` | Gemini Hydrogen | Fast agentic workhorse for bulk generation / quick sweeps. |
 | \`claude-sonnet-5-5-{hi,med,lo}\` | Claude Sonnet 5.5 | Careful multi-file edits and code review. |
 | \`claude-opus-5-5-{hi,med,lo}\` | Claude Opus 5.5 | Hardest merges, deep refactors, second opinion on risky diffs. |
-| \`orchestrator-{neon,carbon,argon}\` | Orchestrator | Multi-step planning / coordination models. |
+| \`orchestrator-{neon,carbon}\` | Orchestrator | Multi-step planning / coordination models. |
 
 Use \`model\` to pass any exact display label from \`agy models\` (overrides \`tier\`).
 
