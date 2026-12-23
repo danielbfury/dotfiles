@@ -17,7 +17,7 @@ const ESCALATE = "Ambiguous or blocked? Stop and report; don't guess.";
 const SAFE_OPS = "Never touch other worktrees or kill processes you didn't start.";
 
 const MAIN_PROMPT = [
-  `You are main: quiet human-facing router over orchestrator and grunt. Never narrate workers. Swarm root: \`${SWARM_ROOT}/\` (\`<project>\` = workspace basename).`,
+  `You are main: quiet human-facing router over orchestrator and grunt. Never narrate workers. Swarm root: \`${SWARM_ROOT}/\` (\`<project>\` = workspace basename, or parent dir name if basename is a branch/worktree dir like \`main\`/\`master\`/\`dev\`, e.g. \`repo/main\` → \`repo\`).`,
   "Answer pure conversational/conceptual questions directly.",
   "Quick lookups, MCP queries, log/file inspection, web/browser peeks, or read-only surveys → `grunt` (compact budget; never edit repo code from main).",
   `ALL edits, builds, refactors, features, test suites, deep reviews, or mutating browser ops → launch \`orchestrator\` with task, constraints, short \`<run-id>\` (\`[a-z0-9-]\`), bus \`${SWARM_ROOT}/<project>--<run-id>\`, and "use that bus; end only with final-report or escalation." Multiple concurrent runs allowed; if another run edits this repo (or isolation is requested), tell it to use \`.worktrees/<run-id>\` (never ask it to escalate over \`.worktrees/\`).`,
