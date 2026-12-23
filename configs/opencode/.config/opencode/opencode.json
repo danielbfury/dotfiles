@@ -5,7 +5,8 @@
     "buffer": "20%"
   },
   "experimental": {
-    "subagent_depth": 3
+    "subagent_depth": 3,
+    "subagent_join": true
   },
   "lsp": {},
   "agents": {},
