@@ -7,7 +7,7 @@ onboarding = false
 
 [theme]
 # Catppuccin Mocha 
-name = "catppuccin"
+name = "terminal"
 
 [keys]
 # Match the tmux prefix 
