@@ -7,11 +7,16 @@ transcripts" on. So this starts a private Hex helper with a temporary profile th
 has that Lab on and a clone of the speech model Hex already downloaded. Your own
 Hex settings, history and models are not changed, and nothing leaves the machine.
 
+Hex's timings run about 0.35 s late, so they are moved earlier and then lined up with
+where speech starts and stops in the audio. The words are always exactly Hex's.
+
 macOS only. Drop this script once `hex transcribe` can write SRT or timings itself (not in 3.9.1).
 """
 
 import argparse
+import array
 import json
+import math
 import os
 import shutil
 import signal
@@ -27,8 +32,16 @@ MODEL = "parakeet_unified_en"  # English only
 MODEL_FILES = ["parakeet-unified-en-0.6b-Q8_0.gguf", "silero-vad-v6.2-F32.gguf"]
 START_TIMEOUT = 60  # seconds
 TRANSCRIBE_TIMEOUT = 3600  # seconds
-MAX_WORD_MS = 700  # Hex stretches the last word before a pause up to the next word
+LAG_MS = 350  # how late Hex's word times typically are
+MAX_PULL_MS = 450  # how far a word may still move back to where speech starts
+MAX_WORD_MS = 1000  # longest time one word keeps a caption up
 MAX_GAP_MS = 600  # a longer pause starts a new caption
+MIN_SHOW_MS = 700  # shortest time a caption stays on screen
+CLOSE_GAP_MS = 200  # shorter gaps between captions are closed, to avoid flicker
+FRAME_MS = 10  # step for measuring loudness
+MIN_SILENCE_MS = 180  # shorter dips are part of speech
+MIN_SPEECH_MS = 60  # shorter bursts are clicks
+MIN_CONTRAST_DB = 10  # with less between speech and background, don't trust the loudness
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -118,22 +131,178 @@ def transcribe(wav, profile):
         stop(helper)
 
 
-def group(words, max_chars):
-    """Split words into captions at sentence ends, pauses and the length limit."""
-    captions, current = [], []
+def find_speech(wav):
+    """Return (duration, [[start, end], ...]) in ms for the stretches louder than the background.
+
+    The list is empty when speech doesn't stand out enough to tell.
+    """
+    rate = 8000
+    raw = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", wav, "-af", "highpass=f=150,lowpass=f=3500",
+         "-ar", str(rate), "-f", "s16le", "-"],
+        stdout=subprocess.PIPE, check=True,
+    ).stdout
+    samples = array.array("h", raw)
+    size = rate * FRAME_MS // 1000
+    levels = [
+        10 * math.log10(sum(x * x for x in samples[i:i + size]) / size + 1)
+        for i in range(0, len(samples) - size + 1, size)
+    ]
+    duration = len(samples) * 1000 // rate
+    if not levels:
+        return duration, []
+    ranked = sorted(levels)
+    quiet, loud = ranked[len(ranked) // 10], ranked[len(ranked) * 95 // 100]
+    if loud - quiet < MIN_CONTRAST_DB:
+        return duration, []
+    threshold = quiet + max(6, 0.3 * (loud - quiet))
+
+    runs = []
+    for i, level in enumerate(levels):
+        if level < threshold:
+            continue
+        at = i * FRAME_MS
+        if runs and at - runs[-1][1] <= FRAME_MS * 3:
+            runs[-1][1] = at + FRAME_MS
+        else:
+            runs.append([at, at + FRAME_MS])
+    speech = []
+    for start, end in runs:
+        if end - start < MIN_SPEECH_MS:
+            continue
+        if speech and start - speech[-1][1] < MIN_SILENCE_MS:
+            speech[-1][1] = end
+        else:
+            speech.append([start, end])
+    return duration, speech
+
+
+def retime(words, speech, duration, lag):
+    """Return copies of the words with Hex's lag removed, lined up with the speech."""
+    timed, used = [], set()
     for word in words:
-        word["endMs"] = min(word["endMs"], word["startMs"] + MAX_WORD_MS)
-        if current and (
-            current[-1]["text"].endswith((".", "?", "!"))
-            or word["startMs"] - current[-1]["endMs"] > MAX_GAP_MS
-            or len(" ".join(w["text"] for w in [*current, word])) > max_chars
-        ):
-            captions.append(current)
-            current = []
-        current.append(word)
-    if current:
-        captions.append(current)
+        start = max(0, word["startMs"] - lag)
+        end = min(word["endMs"] - lag, start + MAX_WORD_MS)
+        # The stretch of speech this word is in, or the nearest one.
+        near = min(
+            range(len(speech)), default=None,
+            key=lambda i: max(speech[i][0] - start, start - speech[i][1], 0),
+        )
+        if near is not None:
+            on, off = speech[near]
+            if on - lag <= start < on or (near not in used and on <= start <= on + MAX_PULL_MS):
+                start = on
+            if on <= start <= off:
+                used.add(near)
+                end = min(off, start + MAX_WORD_MS)  # Hex's own ends are too short or too long
+        start = max(start, timed[-1]["start"] if timed else 0)
+        start = min(start, duration)
+        timed.append({"text": word["text"], "start": start, "end": min(max(end, start), duration)})
+    for word, following in zip(timed, timed[1:]):
+        word["end"] = min(word["end"], following["start"])
+    return timed
+
+
+def text_of(words):
+    return " ".join(w["text"] for w in words)
+
+
+def split_phrase(words, max_chars):
+    """Split one phrase into captions of similar length, avoiding one-word captions."""
+    best = [(0, 0)]  # for the first n words: (cost, where the last caption starts)
+    for n in range(1, len(words) + 1):
+        options = []
+        for first in range(n - 1, -1, -1):
+            length = len(text_of(words[first:n]))
+            if length > max_chars and first < n - 1:
+                break
+            cost = best[first][0] + ((max_chars - length) / max_chars) ** 2 + 0.2
+            if n - first == 1 and len(words) > 1:
+                cost += 1
+            if n < len(words) and words[n - 1]["text"].endswith((",", ";", ":")):
+                cost -= 0.2
+            options.append((cost, first))
+        best.append(min(options))
+    captions, n = [], len(words)
+    while n:
+        first = best[n][1]
+        captions.insert(0, words[first:n])
+        n = first
     return captions
+
+
+def group(words, max_chars):
+    """Split words into phrases at sentence ends and pauses, then into captions."""
+    phrases = []
+    for word in words:
+        if (
+            not phrases
+            or phrases[-1][-1]["text"].endswith((".", "?", "!"))
+            or word["start"] - phrases[-1][-1]["end"] > MAX_GAP_MS
+        ):
+            phrases.append([])
+        phrases[-1].append(word)
+    return [caption for phrase in phrases for caption in split_phrase(phrase, max_chars)]
+
+
+def place(captions, duration, min_show, max_chars):
+    """Return [[start, end, text], ...] without overlaps, each shown for at least min_show ms."""
+    captions = [list(c) for c in captions]
+
+    def limit(i):
+        return captions[i + 1][0]["start"] if i + 1 < len(captions) else duration
+
+    def earliest_last():
+        """Start of the last caption, early enough to be read before the clip ends."""
+        start = captions[-1][0]["start"]
+        before = 0
+        if len(captions) > 1:
+            before = max(captions[-2][-1]["end"], captions[-2][0]["start"] + min_show)
+        return min(start, max(before, duration - min_show))
+
+    def room(i):
+        """Longest time caption i can stay on screen."""
+        start = captions[i][0]["start"] if i + 1 < len(captions) else earliest_last()
+        return limit(i) - start
+
+    def join(i):
+        """Join captions i and i + 1."""
+        captions[i:i + 2] = [captions[i] + captions[i + 1]]
+
+    i = 0
+    while i < len(captions) and len(captions) > 1:
+        one_word = len(captions[i]) == 1
+        short = room(i) < min_show
+        if not one_word and not short:
+            i += 1
+            continue
+        # Neighbours to join, best first: same sentence, fits the length, smallest pause.
+        options = []
+        for left in (i - 1, i):
+            if left < 0 or left + 1 >= len(captions):
+                continue
+            a, b = captions[left], captions[left + 1]
+            gap = b[0]["start"] - a[-1]["end"]
+            ended = a[-1]["text"].endswith((".", "?", "!"))
+            fits = len(text_of(a + b)) <= max_chars
+            if short or (fits and gap <= MAX_GAP_MS and not ended):
+                options.append((not fits, ended, gap, left))
+        if options:
+            left = min(options)[-1]
+            join(left)
+            i = max(0, left - 1)
+        else:
+            i += 1
+
+    captions[-1][0]["start"] = earliest_last()
+    placed = []
+    for i, caption in enumerate(captions):
+        start, latest = caption[0]["start"], limit(i)
+        end = min(max(caption[-1]["end"], start + min_show), latest)
+        if i + 1 < len(captions) and latest - end < CLOSE_GAP_MS:
+            end = latest
+        placed.append([start, end, text_of(caption)])
+    return placed
 
 
 def srt_time(ms):
@@ -142,8 +311,8 @@ def srt_time(ms):
 
 def to_srt(captions):
     return "\n".join(
-        f"{i}\n{srt_time(c[0]['startMs'])} --> {srt_time(c[-1]['endMs'])}\n{' '.join(w['text'] for w in c)}\n"
-        for i, c in enumerate(captions, 1)
+        f"{i}\n{srt_time(start)} --> {srt_time(end)}\n{text}\n"
+        for i, (start, end, text) in enumerate(captions, 1)
     )
 
 
@@ -155,10 +324,16 @@ def main():
     parser.add_argument("input", type=Path, help="video or audio file (English speech)")
     parser.add_argument("output", type=Path, nargs="?", help="SRT file to write (default: INPUT with .srt)")
     parser.add_argument("-f", "--force", action="store_true", help="overwrite OUTPUT if it exists")
-    parser.add_argument("--max-chars", type=int, default=32, help="longest caption in characters (default: 32)")
+    parser.add_argument("--max-chars", type=int, default=32, metavar="N", help="longest caption in characters (default: 32)")
+    parser.add_argument("--lag", type=int, default=LAG_MS, metavar="MS",
+                        help=f"how much earlier to move Hex's times (default: {LAG_MS})")
+    parser.add_argument("--min-show", type=int, default=MIN_SHOW_MS, metavar="MS",
+                        help=f"shortest time a caption stays on screen (default: {MIN_SHOW_MS})")
     args = parser.parse_args()
     output = args.output or args.input.with_suffix(".srt")
 
+    if args.max_chars < 1 or args.lag < 0 or args.min_show < 1:
+        fail("--max-chars and --min-show must be above 0, and --lag can't be negative")
     if not shutil.which("hex"):
         fail("hex is not installed or not in PATH (brew install --cask anomalyco/tap/hex)")
     if not shutil.which("ffmpeg"):
@@ -178,9 +353,11 @@ def main():
         wav = profile / "audio.wav"
         extract_audio(args.input.resolve(), wav)
         words = transcribe(wav, profile)
+        duration, speech = find_speech(wav)
     if not words:
         fail(f"no speech found in {args.input}")
-    captions = group(words, args.max_chars)
+    timed = retime(words, speech, duration, args.lag)
+    captions = place(group(timed, args.max_chars), duration, args.min_show, args.max_chars)
     output.write_text(to_srt(captions), encoding="utf-8")
     print(f"{output}: {len(captions)} captions, {len(words)} words")
 
