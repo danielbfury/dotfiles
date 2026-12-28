@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Write an SRT caption file for a video or audio file, using Hex's local model.
+
+Why this exists: `hex transcribe` prints text without timings, and captions need
+timings. Hex's local API can return them, but only with Labs > "Timestamps in API
+transcripts" on. So this starts a private Hex helper with a temporary profile that
+has that Lab on and a clone of the speech model Hex already downloaded. Your own
+Hex settings, history and models are not changed, and nothing leaves the machine.
+
+macOS only. Drop this script once `hex transcribe` can write SRT or timings itself (not in 3.9.1).
+"""
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+MODEL = "parakeet_unified_en"  # English only
+MODEL_FILES = ["parakeet-unified-en-0.6b-Q8_0.gguf", "silero-vad-v6.2-F32.gguf"]
+START_TIMEOUT = 60  # seconds
+TRANSCRIBE_TIMEOUT = 3600  # seconds
+MAX_WORD_MS = 700  # Hex stretches the last word before a pause up to the next word
+MAX_GAP_MS = 600  # a longer pause starts a new caption
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def fail(message):
+    sys.exit(f"hex-srt: {message}")
+
+
+def on_signal(number, _frame):
+    # Ignore repeats so that the cleanup below always finishes.
+    for s in SIGNALS:
+        signal.signal(s, signal.SIG_IGN)
+    sys.exit(128 + number)
+
+
+def hex_support_dir():
+    default = Path.home() / "Library/Application Support/hex"
+    return Path(os.environ.get("HEX_APPLICATION_SUPPORT_DIR") or default)
+
+
+def make_profile(profile):
+    """Fill `profile` with the Lab setting and a copy-on-write clone of the model."""
+    (profile / "models").mkdir()
+    (profile / "settings.json").write_text('{"labs":{"api_timestamps":true}}')
+    models = hex_support_dir() / "models"
+    for name in MODEL_FILES:
+        if not (models / name).is_file():
+            fail(f"Hex's model file {name} is missing. Open Hex and download Parakeet Unified English.")
+        for file in (models / name, models / f"{name}.verified.json"):
+            if file.is_file():
+                subprocess.run(["/bin/cp", "-c", "-p", file, profile / "models"], check=True)
+
+
+def extract_audio(source, wav):
+    result = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav],
+        stderr=subprocess.PIPE, text=True, errors="replace",
+    )
+    if result.returncode != 0:
+        fail(f"ffmpeg can't read the audio of {source}:\n{result.stderr.strip()}")
+
+
+def stop(helper):
+    # Closing stdin asks the helper to exit; kill it if it doesn't.
+    try:
+        helper.stdin.close()
+    except OSError:
+        pass
+    try:
+        helper.wait(8)
+    except subprocess.TimeoutExpired:
+        helper.kill()
+        helper.wait()
+
+
+def transcribe(wav, profile):
+    """Return Hex's timed words: [{"text", "startMs", "endMs"}, ...]."""
+    helper = subprocess.Popen(
+        ["hex", "service", "--embedded"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        env={**os.environ, "HEX_APPLICATION_SUPPORT_DIR": str(profile)},
+    )
+    try:
+        timer = threading.Timer(START_TIMEOUT, helper.kill)
+        timer.daemon = True
+        timer.start()
+        line = helper.stdout.readline()
+        timer.cancel()
+        try:
+            ready = json.loads(line)
+            url, token = ready["url"], ready["token"]
+        except (ValueError, KeyError):
+            fail("Hex's helper didn't start. Check that `hex service --help` works.")
+
+        request = urllib.request.Request(
+            f"{url}/transcriptions?model={MODEL}&language=en&timestamps=word",
+            data=wav.read_bytes(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "audio/wav"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=TRANSCRIBE_TIMEOUT) as response:
+                return json.load(response)["words"]
+        except urllib.error.HTTPError as error:
+            fail(f"Hex refused the audio ({error.code}): {error.read().decode(errors='replace')}")
+        except (OSError, ValueError, KeyError) as error:
+            fail(f"no usable answer from Hex: {error!r}")
+    finally:
+        stop(helper)
+
+
+def group(words, max_chars):
+    """Split words into captions at sentence ends, pauses and the length limit."""
+    captions, current = [], []
+    for word in words:
+        word["endMs"] = min(word["endMs"], word["startMs"] + MAX_WORD_MS)
+        if current and (
+            current[-1]["text"].endswith((".", "?", "!"))
+            or word["startMs"] - current[-1]["endMs"] > MAX_GAP_MS
+            or len(" ".join(w["text"] for w in [*current, word])) > max_chars
+        ):
+            captions.append(current)
+            current = []
+        current.append(word)
+    if current:
+        captions.append(current)
+    return captions
+
+
+def srt_time(ms):
+    return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def to_srt(captions):
+    return "\n".join(
+        f"{i}\n{srt_time(c[0]['startMs'])} --> {srt_time(c[-1]['endMs'])}\n{' '.join(w['text'] for w in c)}\n"
+        for i, c in enumerate(captions, 1)
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="hex-srt", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Next step: bloodshot project captions CUT.json --input OUTPUT.srt --clip-to-cut --emit-ops",
+    )
+    parser.add_argument("input", type=Path, help="video or audio file (English speech)")
+    parser.add_argument("output", type=Path, nargs="?", help="SRT file to write (default: INPUT with .srt)")
+    parser.add_argument("-f", "--force", action="store_true", help="overwrite OUTPUT if it exists")
+    parser.add_argument("--max-chars", type=int, default=32, help="longest caption in characters (default: 32)")
+    args = parser.parse_args()
+    output = args.output or args.input.with_suffix(".srt")
+
+    if not shutil.which("hex"):
+        fail("hex is not installed or not in PATH (brew install --cask anomalyco/tap/hex)")
+    if not shutil.which("ffmpeg"):
+        fail("ffmpeg is not installed or not in PATH (brew install ffmpeg)")
+    if not args.input.is_file():
+        fail(f"no such file: {args.input}")
+    if output.exists() and (not args.force or output.samefile(args.input)):
+        fail(f"{output} already exists" + ("" if output.samefile(args.input) else "; use --force to overwrite it"))
+    if not output.parent.is_dir():
+        fail(f"no such folder: {output.parent}")
+
+    for s in SIGNALS:
+        signal.signal(s, on_signal)
+    with tempfile.TemporaryDirectory(prefix="hex-srt-") as tmp:
+        profile = Path(tmp)
+        make_profile(profile)
+        wav = profile / "audio.wav"
+        extract_audio(args.input.resolve(), wav)
+        words = transcribe(wav, profile)
+    if not words:
+        fail(f"no speech found in {args.input}")
+    captions = group(words, args.max_chars)
+    output.write_text(to_srt(captions), encoding="utf-8")
+    print(f"{output}: {len(captions)} captions, {len(words)} words")
+
+
+if __name__ == "__main__":
+    main()
