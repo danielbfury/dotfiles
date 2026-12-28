@@ -97,3 +97,5 @@
 - import_tasks: tasks/notunes.yaml
 - import_tasks: tasks/vorssaint.yaml
 - import_tasks: tasks/mpv.yaml
+- import_tasks: tasks/bloodshot.yaml
+- import_tasks: tasks/isocast.yaml

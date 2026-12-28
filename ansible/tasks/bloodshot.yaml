@@ -1,0 +1,22 @@
+---
+# Bloodshot (video editor CLI). The stable release, 0.1.1, can't render text or
+# image overlays; anomalyco/bloodshot#277 fixes it but is only on the dev channel.
+# Once a stable release after 0.1.1 ships, delete this file and add
+# anomalyco/tap/bloodshot to homebrew_installed_packages in packages-macos.yaml.
+# The installer checks the checksum, code signature and notarization.
+# Update with `bloodshot update` (stays on the dev channel).
+- name: Install Bloodshot from the dev channel
+  become: false
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      curl -fsSL https://anoma.ly/release/bloodshot/cli/stable/install | BLOODSHOT_INSTALL_CHANNEL=dev sh
+    executable: /bin/bash
+    creates: "{{ lookup('env', 'HOME') }}/.local/bin/bloodshot"
+  environment:
+    PATH: "/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: ansible_facts['architecture'] == "arm64"
+  tags:
+    - install
+    - dotfiles
+    - bloodshot

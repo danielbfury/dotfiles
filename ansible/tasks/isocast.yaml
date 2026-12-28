@@ -1,0 +1,61 @@
+---
+# Isocast (screen and camera recorder) has no Homebrew cask, so install the
+# official DMG. The app updates itself, so the pinned version only matters for
+# the first install and an existing app is never replaced.
+- name: Install Isocast from the official DMG
+  become: false
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      tmp="$(mktemp -d)"
+      stage="$(mktemp -d /Applications/.isocast-install.XXXXXX)"
+      cleanup() {
+        hdiutil detach -quiet "$tmp/mount" 2>/dev/null || true
+        rm -rf "$tmp/isocast.dmg" "$stage"
+        rmdir "$tmp/mount" "$tmp" 2>/dev/null || true
+      }
+      trap cleanup EXIT
+
+      curl -fsSL -o "$tmp/isocast.dmg" "https://github.com/anomalyco/isocast/releases/download/v{{ isocast_version }}/Isocast-{{ isocast_version }}-arm64.dmg"
+      echo "{{ isocast_sha256 }}  $tmp/isocast.dmg" | shasum -a 256 -c -
+
+      mkdir "$tmp/mount"
+      hdiutil attach -quiet -nobrowse -readonly -mountpoint "$tmp/mount" "$tmp/isocast.dmg"
+      ditto "$tmp/mount/Isocast.app" "$stage/Isocast.app"
+      codesign --verify --deep --strict "$stage/Isocast.app"
+      mv "$stage/Isocast.app" /Applications/Isocast.app
+    executable: /bin/bash
+    creates: /Applications/Isocast.app
+  vars:
+    isocast_version: 0.0.17
+    isocast_sha256: 4bea2819dbe46d93c69646d1670270f8c3b87a3ee8cdaeb4f5dd01c90296e636
+  when: ansible_facts['architecture'] == "arm64"
+  tags:
+    - install
+    - dotfiles
+    - isocast
+
+- name: Ensure ~/.local/bin exists for the Isocast CLI
+  become: false
+  ansible.builtin.file:
+    path: "{{ lookup('env', 'HOME') }}/.local/bin"
+    state: directory
+    mode: "0755"
+  when: ansible_facts['architecture'] == "arm64"
+  tags:
+    - install
+    - dotfiles
+    - isocast
+
+- name: Link the Isocast CLI
+  become: false
+  ansible.builtin.file:
+    src: /Applications/Isocast.app/Contents/MacOS/isocast
+    dest: "{{ lookup('env', 'HOME') }}/.local/bin/isocast"
+    state: link
+    force: "{{ ansible_check_mode }}" # the app isn't there yet in a first dry run
+  when: ansible_facts['architecture'] == "arm64"
+  tags:
+    - install
+    - dotfiles
+    - isocast

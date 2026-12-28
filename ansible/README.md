@@ -84,11 +84,13 @@ registered as the default `x-scheme-handler/terminal` handler via `xdg-mime`.
 
 ### macOS
 
-All packages are installed via Homebrew, including:
+Most packages are installed via Homebrew, including:
 
 **Formulae:** neovim, fzf, git-delta, lazygit, tmux, ripgrep, tlrc, yazi, opencode-v2, k9s, go, gh, and more
 
 **Cask apps:** Docker, Firefox, Ghostty, Zen, Raycast, OmniWM, and more
+
+**Outside Homebrew (Apple silicon only):** Bloodshot (official installer, dev channel until a stable release after 0.1.1), Isocast (official DMG, with its CLI linked into `~/.local/bin`)
 
 See `packages-macos.yaml` for the full list.
 
@@ -132,6 +134,8 @@ All tasks are tagged with `install` and `dotfiles`. Specific tags:
 | `ghostty` | Ghostty terminal |
 | `rust` | Rust toolchain |
 | `vscode` | VS Code |
+| `bloodshot` | Bloodshot CLI (macOS) |
+| `isocast` | Isocast app and CLI link (macOS) |
 
 Run a specific tag: `cd ansible && ansible-playbook main.yaml --tags <tag>`
 
