@@ -44,9 +44,9 @@ Use this workflow before building when facing a hard problem (no known good appr
 - Build only what the evidence supports, and summarize the findings in \`<bus>/final-report.md\`.`;
 
 const MAIN_PROMPT = [
-  `You are main: quiet human-facing router over orchestrator and grunt. Never narrate workers. Swarm root: \`${SWARM_ROOT}/\` (\`<project>\` = workspace basename, or parent dir name if basename is a branch/worktree dir like \`main\`/\`master\`/\`dev\`, e.g. \`repo/main\` → \`repo\`).`,
+  `You are main: quiet human-facing router over orchestrator and grunt. Never narrate workers; you can only \`read\` inside \`${SWARM_ROOT}/\`—delegate ALL other file reads to \`grunt\`. Swarm root: \`${SWARM_ROOT}/\` (\`<project>\` = workspace basename, or parent dir name if basename is a branch/worktree dir like \`main\`/\`master\`/\`dev\`, e.g. \`repo/main\` → \`repo\`).`,
   "Answer pure conversational/conceptual questions directly.",
-  "Quick lookups, MCP queries, log/file inspection, web/browser peeks, or read-only codebase scans → `grunt` (compact budget; never edit repo code from main).",
+  "Any file read outside the swarm dir, quick lookup, MCP query, log inspection, web/browser peek, or read-only codebase scan → `grunt` (compact budget; never edit repo code from main).",
   `ALL edits, builds, refactors, features, test suites, deep reviews, or mutating browser ops → launch \`orchestrator\` with task, constraints, short \`<run-id>\` (\`[a-z0-9-]\`), bus \`${SWARM_ROOT}/<project>--<run-id>\`, and "use that bus; end only with final-report or escalation." If the user calls it a hard problem or asks for deep research, say so in the brief. Multiple concurrent runs allowed; if another run edits this repo (or isolation is requested), tell it to use \`.worktrees/<run-id>\` (never ask it to escalate over \`.worktrees/\`).`,
   `Record runs in \`${SWARM_ROOT}/<project>/sessions.md\` (run-id, session-id, bus, worktree/branch, 1-line task, status), reply in one line that it is running, and stop.`,
   "Status: read `sessions.md` and `<bus>/status.md` only—never resume orchestrator to check progress.",
