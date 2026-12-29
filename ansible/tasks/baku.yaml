@@ -1,0 +1,21 @@
+---
+# Baku (scripted 3D scenes and renders, the ba command) has no Homebrew formula,
+# so use its official installer. It includes Blender, so the Blender app isn't
+# needed. About 200 MB to download and 800 MB installed in ~/.local/share/baku.
+# The installer checks the release signature and checksum.
+# Update with `ba update` (stays on the stable channel).
+- name: Install Baku from the stable channel
+  become: false
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      curl -fsSL https://anoma.ly/release/baku/cli/stable/install | BAKU_CHANNEL=stable sh
+    executable: /bin/bash
+    creates: "{{ lookup('env', 'HOME') }}/.local/bin/ba"
+  environment:
+    PATH: "/opt/homebrew/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: ansible_facts['architecture'] == "arm64"
+  tags:
+    - install
+    - dotfiles
+    - baku

@@ -90,7 +90,7 @@ Most packages are installed via Homebrew, including:
 
 **Cask apps:** Docker, Firefox, Ghostty, Zen, Raycast, OmniWM, and more
 
-**Outside Homebrew (Apple silicon only):** Bloodshot (official installer, dev channel until a stable release after 0.1.1), Isocast (official DMG, with its CLI linked into `~/.local/bin`)
+**Outside Homebrew (Apple silicon only):** Bloodshot (official installer, dev channel until a stable release after 0.1.1), Isocast (official DMG, with its CLI linked into `~/.local/bin`), Baku (official installer, stable channel, includes Blender)
 
 See `packages-macos.yaml` for the full list.
 
@@ -136,6 +136,7 @@ All tasks are tagged with `install` and `dotfiles`. Specific tags:
 | `vscode` | VS Code |
 | `bloodshot` | Bloodshot CLI (macOS) |
 | `isocast` | Isocast app and CLI link (macOS) |
+| `baku` | Baku CLI, `ba` (macOS) |
 
 Run a specific tag: `cd ansible && ansible-playbook main.yaml --tags <tag>`
 

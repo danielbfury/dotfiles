@@ -99,3 +99,4 @@
 - import_tasks: tasks/mpv.yaml
 - import_tasks: tasks/bloodshot.yaml
 - import_tasks: tasks/isocast.yaml
+- import_tasks: tasks/baku.yaml
